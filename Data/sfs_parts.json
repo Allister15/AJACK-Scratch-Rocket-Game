@@ -1,0 +1,213 @@
+{
+  "schema_version": 2,
+  "grid_cell_px": 24,
+  "grid_cols": 13,
+  "grid_rows": 22,
+  "parts": {
+    "nose_rounded": {
+      "id": "nose_rounded", "name": "Rounded Nose", "category": "nose_cones",
+      "grid_w": 2, "grid_h": 2, "dry_mass_t": 0.4, "fuel_t": 0.0,
+      "drag_coeff": 0.35, "heat_limit": 1200.0, "cost": 0, "unlock_level": 0,
+      "shape": "nose_rounded", "color": "#e04a42",
+      "guided_slot": "nose",
+      "info": "Balanced aerodynamic nose cone. Cuts atmospheric drag cleanly."
+    },
+    "nose_pointed": {
+      "id": "nose_pointed", "name": "Pointed Nose", "category": "nose_cones",
+      "grid_w": 2, "grid_h": 2, "dry_mass_t": 0.35, "fuel_t": 0.0,
+      "drag_coeff": 0.18, "heat_limit": 950.0, "cost": 40, "unlock_level": 0,
+      "shape": "nose_pointed", "color": "#38bdf8",
+      "guided_slot": "nose",
+      "info": "Ultra-sleek cone for low atmospheric drag; lower re-entry heat rating."
+    },
+    "nose_blunt": {
+      "id": "nose_blunt", "name": "Blunt Heat Nose", "category": "nose_cones",
+      "grid_w": 2, "grid_h": 1, "dry_mass_t": 0.8, "fuel_t": 0.0,
+      "drag_coeff": 0.72, "heat_limit": 2600.0, "cost": 40, "unlock_level": 0,
+      "shape": "nose_blunt", "color": "#475569",
+      "guided_slot": "nose",
+      "info": "Heavy heat-shield cap built for Venus, Jupiter, and Sun-skimming re-entries."
+    },
+    "nose_ogive": {
+      "id": "nose_ogive", "name": "Ogive Nose", "category": "nose_cones",
+      "grid_w": 2, "grid_h": 2, "dry_mass_t": 0.5, "fuel_t": 0.0,
+      "drag_coeff": 0.14, "heat_limit": 1900.0, "cost": 100, "unlock_level": 0,
+      "shape": "nose_ogive", "color": "#f59e0b",
+      "guided_slot": "nose",
+      "info": "Aerospace curved cone with top streamlining and high heat resistance."
+    },
+
+    "capsule_basic": {
+      "id": "capsule_basic", "name": "Command Capsule", "category": "capsules",
+      "grid_w": 2, "grid_h": 2, "dry_mass_t": 1.2, "fuel_t": 0.0,
+      "torque": 18.0, "heat_limit": 1800.0, "is_command": true, "capsule_role": "command",
+      "cost": 0, "unlock_level": 0, "shape": "capsule", "color": "#e2e8f0",
+      "guided_slot": "capsule",
+      "info": "Cockpit & flight computer. Provides steering torque and keeps your mission alive."
+    },
+    "capsule_science": {
+      "id": "capsule_science", "name": "Science Probe Capsule", "category": "capsules",
+      "grid_w": 2, "grid_h": 2, "dry_mass_t": 1.5, "fuel_t": 0.0,
+      "torque": 24.0, "heat_limit": 2400.0, "is_command": true, "capsule_role": "science",
+      "cost": 160, "unlock_level": 4, "shape": "capsule_science", "color": "#22d3ee",
+      "guided_slot": "capsule",
+      "info": "Atmospheric scanner capsule required for Giant Planet probe missions (Jupiter–Neptune)."
+    },
+    "capsule_cargo": {
+      "id": "capsule_cargo", "name": "Cargo Lander Capsule", "category": "capsules",
+      "grid_w": 2, "grid_h": 2, "dry_mass_t": 2.0, "fuel_t": 0.0,
+      "torque": 26.0, "heat_limit": 2600.0, "is_command": true, "capsule_role": "cargo",
+      "cost": 280, "unlock_level": 8, "shape": "capsule_cargo", "color": "#fb923c",
+      "guided_slot": "capsule",
+      "info": "Deep-space insulated cargo module required for Pluto & Ceres delivery missions."
+    },
+
+    "parachute": {
+      "id": "parachute", "name": "Parachute", "category": "special",
+      "grid_w": 2, "grid_h": 1, "dry_mass_t": 0.35, "fuel_t": 0.0,
+      "chute_drag": 42.0, "max_safe_deploy_speed": 420.0, "heat_limit": 1400.0,
+      "is_parachute": true, "cost": 80, "unlock_level": 1,
+      "shape": "parachute", "color": "#ef4444",
+      "guided_slot": "chute",
+      "info": "Deploy in atmospheres (Press P or Stage) to slow down safely. Required for Giant Probes."
+    },
+
+    "tank_small": {
+      "id": "tank_small", "name": "Small Tank (6t)", "category": "fuel_tanks",
+      "grid_w": 2, "grid_h": 2, "dry_mass_t": 0.7, "fuel_t": 6.0,
+      "strength": 4.0, "heat_limit": 1100.0, "cost": 0, "unlock_level": 0,
+      "shape": "tank", "color": "#f1f5f9",
+      "guided_slot": "tank",
+      "info": "Compact 6-ton propellant tank. Light and great for upper stages or Earth Tutorial."
+    },
+    "tank_medium": {
+      "id": "tank_medium", "name": "Medium Tank (14t)", "category": "fuel_tanks",
+      "grid_w": 2, "grid_h": 3, "dry_mass_t": 1.5, "fuel_t": 14.0,
+      "strength": 5.5, "heat_limit": 1350.0, "cost": 60, "unlock_level": 0,
+      "shape": "tank", "color": "#e2e8f0",
+      "guided_slot": "tank",
+      "info": "Sturdy 14-ton fuel tank. Ideal workhorse for Moon, Mars, and Venus trips."
+    },
+    "tank_large": {
+      "id": "tank_large", "name": "Large Tank (30t)", "category": "fuel_tanks",
+      "grid_w": 2, "grid_h": 5, "dry_mass_t": 3.0, "fuel_t": 30.0,
+      "strength": 6.5, "heat_limit": 1600.0, "cost": 140, "unlock_level": 0,
+      "shape": "tank_large", "color": "#cbd5e1",
+      "guided_slot": "tank",
+      "info": "Heavy 30-ton core tank for multi-stage interplanetary liftoffs."
+    },
+    "tank_slim": {
+      "id": "tank_slim", "name": "Slim Tank (10t)", "category": "fuel_tanks",
+      "grid_w": 1, "grid_h": 4, "dry_mass_t": 0.85, "fuel_t": 10.0,
+      "strength": 5.0, "heat_limit": 1250.0, "cost": 90, "unlock_level": 0,
+      "shape": "tank_slim", "color": "#bae6fd",
+      "guided_slot": "tank",
+      "info": "Ultralight narrow tank (1-cell wide). Great for side tanks and par-weight upper stages."
+    },
+    "tank_windowed": {
+      "id": "tank_windowed", "name": "Windowed Module (10t)", "category": "fuel_tanks",
+      "grid_w": 2, "grid_h": 3, "dry_mass_t": 1.4, "fuel_t": 10.0,
+      "strength": 5.0, "heat_limit": 1300.0, "cost": 90, "unlock_level": 0,
+      "shape": "tank_windowed", "color": "#e0f2fe",
+      "guided_slot": "tank",
+      "info": "Fuel + crew observation window module so astronauts can watch planets fly by."
+    },
+
+    "engine_basic": {
+      "id": "engine_basic", "name": "Basic Engine", "category": "engines",
+      "grid_w": 2, "grid_h": 1, "dry_mass_t": 1.2, "fuel_t": 0.0,
+      "thrust_kn": 280.0, "isp_s": 285.0, "gimbal": 6.0, "shake": 3.5, "heat_limit": 1600.0,
+      "is_engine": true, "cost": 0, "unlock_level": 0,
+      "shape": "engine_basic", "color": "#64748b",
+      "guided_slot": "engine",
+      "info": "Starter engine (280 kN, Isp 285s). Smooth, light, and great for landers."
+    },
+    "engine_mid": {
+      "id": "engine_mid", "name": "Mid-Power Engine", "category": "engines",
+      "grid_w": 2, "grid_h": 2, "dry_mass_t": 2.4, "fuel_t": 0.0,
+      "thrust_kn": 760.0, "isp_s": 295.0, "gimbal": 8.0, "shake": 5.0, "heat_limit": 1800.0,
+      "is_engine": true, "cost": 150, "unlock_level": 0,
+      "shape": "engine_mid", "color": "#475569",
+      "guided_slot": "engine",
+      "info": "High-thrust core engine (760 kN, Isp 295s). Lifts medium multi-stage rockets."
+    },
+    "engine_cluster": {
+      "id": "engine_cluster", "name": "Cluster Engine", "category": "engines",
+      "grid_w": 2, "grid_h": 2, "dry_mass_t": 4.2, "fuel_t": 0.0,
+      "thrust_kn": 1650.0, "isp_s": 275.0, "gimbal": 9.0, "shake": 7.0, "heat_limit": 2000.0,
+      "is_engine": true, "cost": 400, "unlock_level": 0,
+      "shape": "engine_cluster", "color": "#334155",
+      "guided_slot": "engine",
+      "info": "Triple-nozzle monster (1,650 kN, Isp 275s) for giant Jupiter, Pluto, and Solar rockets!"
+    },
+    "engine_wide": {
+      "id": "engine_wide", "name": "Wide Space Engine", "category": "engines",
+      "grid_w": 2, "grid_h": 2, "dry_mass_t": 1.6, "fuel_t": 0.0,
+      "thrust_kn": 240.0, "isp_s": 430.0, "gimbal": 7.0, "shake": 4.0, "heat_limit": 1700.0,
+      "is_engine": true, "cost": 350, "unlock_level": 0,
+      "shape": "engine_wide", "color": "#0284c7",
+      "guided_slot": "engine",
+      "info": "Vacuum nozzle (240 kN, Isp 430s!). Weak for Earth liftoff, unbeatable in deep space."
+    },
+
+    "separator": {
+      "id": "separator", "name": "Stage Separator", "category": "special",
+      "grid_w": 2, "grid_h": 1, "dry_mass_t": 0.35, "fuel_t": 0.0,
+      "sep_impulse": 18.0, "is_separator": true, "heat_limit": 1400.0,
+      "cost": 100, "unlock_level": 3, "shape": "separator", "color": "#f97316",
+      "guided_slot": "separator",
+      "info": "Decouples empty lower stages in flight (Press Space) so your upper rocket flies farther!"
+    },
+    "booster_side": {
+      "id": "booster_side", "name": "Side Booster", "category": "special",
+      "grid_w": 1, "grid_h": 5, "dry_mass_t": 1.4, "fuel_t": 12.0,
+      "thrust_kn": 520.0, "isp_s": 255.0, "gimbal": 3.0, "is_engine": true, "is_booster": true,
+      "heat_limit": 1500.0, "cost": 150, "unlock_level": 4,
+      "shape": "booster", "color": "#fef3c7",
+      "guided_slot": "side_booster",
+      "info": "Strap-on booster (520 kN + 12t fuel). Attach to the sides of your rocket for huge liftoff power!"
+    },
+    "heat_shield": {
+      "id": "heat_shield", "name": "Heat Shield", "category": "special",
+      "grid_w": 2, "grid_h": 1, "dry_mass_t": 0.6, "fuel_t": 0.0,
+      "heat_limit": 3400.0, "drag_coeff": 0.5, "cost": 80, "unlock_level": 2,
+      "shape": "heat_shield", "color": "#7c2d12",
+      "guided_slot": "shield",
+      "info": "Heavy ablative shield protecting your spacecraft during blistering atmospheric entries."
+    },
+
+    "wing_triangle": {
+      "id": "wing_triangle", "name": "Triangle Fin", "category": "wings",
+      "grid_w": 1, "grid_h": 2, "dry_mass_t": 0.25, "fuel_t": 0.0,
+      "aero_steady": 3.0, "heat_limit": 1300.0, "cost": 0, "unlock_level": 0,
+      "shape": "wing_triangle", "color": "#dc2626",
+      "guided_slot": "wing",
+      "info": "Aerodynamic fin (+3.0 stability) that keeps your rocket pointed cleanly into the airflow."
+    },
+    "wing_delta": {
+      "id": "wing_delta", "name": "Delta Fin", "category": "wings",
+      "grid_w": 1, "grid_h": 3, "dry_mass_t": 0.45, "fuel_t": 0.0,
+      "aero_steady": 5.0, "heat_limit": 1600.0, "cost": 120, "unlock_level": 0,
+      "shape": "wing_delta", "color": "#ea580c",
+      "guided_slot": "wing",
+      "info": "Large delta fin (+5.0 stability) for windy atmospheres like Venus, Jupiter, and Neptune."
+    },
+
+    "gear_tripod": {
+      "id": "gear_tripod", "name": "Landing Leg", "category": "landing_gear",
+      "grid_w": 1, "grid_h": 2, "dry_mass_t": 0.3, "fuel_t": 0.0,
+      "max_touchdown_speed": 14.0, "is_landing_gear": true, "heat_limit": 1400.0,
+      "cost": 0, "unlock_level": 0, "shape": "gear_tripod", "color": "#94a3b8",
+      "guided_slot": "gear",
+      "info": "Foldable landing leg (Press G to extend). Absorbs touchdowns up to 14 m/s!"
+    },
+    "gear_wide": {
+      "id": "gear_wide", "name": "Heavy Wide Leg", "category": "landing_gear",
+      "grid_w": 1, "grid_h": 2, "dry_mass_t": 0.55, "fuel_t": 0.0,
+      "max_touchdown_speed": 22.0, "is_landing_gear": true, "heat_limit": 1800.0,
+      "cost": 120, "unlock_level": 0, "shape": "gear_wide", "color": "#eab308",
+      "guided_slot": "gear",
+      "info": "Reinforced shock-absorbing landing leg. Handles bumpy rock & ice landings up to 22 m/s!"
+    }
+  }
+}
