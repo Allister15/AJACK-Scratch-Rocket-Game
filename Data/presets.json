@@ -1,0 +1,113 @@
+{
+  "schema_version": 2,
+  "presets": {
+    "earth_starter": {
+      "name": "Earth Orbit Starter (1-Stage)",
+      "target_body": "earth",
+      "fuel_pct": 100.0,
+      "parts": [
+        { "part_id": "nose_rounded",  "gx": 5, "gy": 5,  "stage": 2 },
+        { "part_id": "capsule_basic", "gx": 5, "gy": 7,  "stage": 2 },
+        { "part_id": "tank_medium",   "gx": 5, "gy": 9,  "stage": 0 },
+        { "part_id": "tank_medium",   "gx": 5, "gy": 12, "stage": 0 },
+        { "part_id": "wing_triangle", "gx": 4, "gy": 13, "stage": 0, "flipped": false },
+        { "part_id": "wing_triangle", "gx": 7, "gy": 13, "stage": 0, "flipped": true },
+        { "part_id": "engine_mid",    "gx": 5, "gy": 15, "stage": 0 }
+      ]
+    },
+    "moon_lander": {
+      "name": "Moon Lander (2-Stage SFS)",
+      "target_body": "moon",
+      "fuel_pct": 100.0,
+      "parts": [
+        { "part_id": "nose_rounded",  "gx": 5, "gy": 2,  "stage": 3 },
+        { "part_id": "capsule_basic", "gx": 5, "gy": 4,  "stage": 3 },
+        { "part_id": "tank_medium",   "gx": 5, "gy": 6,  "stage": 2 },
+        { "part_id": "gear_tripod",   "gx": 4, "gy": 7,  "stage": 3, "flipped": false },
+        { "part_id": "gear_tripod",   "gx": 7, "gy": 7,  "stage": 3, "flipped": true },
+        { "part_id": "engine_basic",  "gx": 5, "gy": 9,  "stage": 2 },
+        { "part_id": "separator",     "gx": 5, "gy": 10, "stage": 1 },
+        { "part_id": "tank_large",    "gx": 5, "gy": 11, "stage": 0 },
+        { "part_id": "wing_triangle", "gx": 4, "gy": 14, "stage": 0, "flipped": false },
+        { "part_id": "wing_triangle", "gx": 7, "gy": 14, "stage": 0, "flipped": true },
+        { "part_id": "engine_mid",    "gx": 5, "gy": 16, "stage": 0 }
+      ]
+    },
+    "mars_explorer": {
+      "name": "Mars Cruiser (Chute + 2-Stage)",
+      "target_body": "mars",
+      "fuel_pct": 100.0,
+      "parts": [
+        { "part_id": "nose_ogive",    "gx": 5, "gy": 1,  "stage": 3 },
+        { "part_id": "parachute",     "gx": 5, "gy": 3,  "stage": 3 },
+        { "part_id": "capsule_basic", "gx": 5, "gy": 4,  "stage": 3 },
+        { "part_id": "tank_medium",   "gx": 5, "gy": 6,  "stage": 2 },
+        { "part_id": "gear_wide",     "gx": 4, "gy": 7,  "stage": 3, "flipped": false },
+        { "part_id": "gear_wide",     "gx": 7, "gy": 7,  "stage": 3, "flipped": true },
+        { "part_id": "engine_wide",   "gx": 5, "gy": 9,  "stage": 2 },
+        { "part_id": "separator",     "gx": 5, "gy": 11, "stage": 1 },
+        { "part_id": "tank_large",    "gx": 5, "gy": 12, "stage": 0 },
+        { "part_id": "booster_side",  "gx": 4, "gy": 12, "stage": 0, "flipped": false },
+        { "part_id": "booster_side",  "gx": 7, "gy": 12, "stage": 0, "flipped": true },
+        { "part_id": "engine_mid",    "gx": 5, "gy": 17, "stage": 0 }
+      ]
+    },
+    "jupiter_probe": {
+      "name": "Jupiter Storm Probe (Heavy 2-Stage + Boosters)",
+      "target_body": "jupiter",
+      "fuel_pct": 100.0,
+      "parts": [
+        { "part_id": "nose_blunt",      "gx": 5, "gy": 1,  "stage": 3 },
+        { "part_id": "parachute",       "gx": 5, "gy": 2,  "stage": 3 },
+        { "part_id": "capsule_science", "gx": 5, "gy": 3,  "stage": 3 },
+        { "part_id": "heat_shield",     "gx": 5, "gy": 5,  "stage": 2 },
+        { "part_id": "tank_large",      "gx": 5, "gy": 6,  "stage": 2 },
+        { "part_id": "wing_delta",      "gx": 4, "gy": 8,  "stage": 2, "flipped": false },
+        { "part_id": "wing_delta",      "gx": 7, "gy": 8,  "stage": 2, "flipped": true },
+        { "part_id": "engine_wide",     "gx": 5, "gy": 11, "stage": 2 },
+        { "part_id": "separator",       "gx": 5, "gy": 13, "stage": 1 },
+        { "part_id": "tank_large",      "gx": 5, "gy": 14, "stage": 0 },
+        { "part_id": "booster_side",    "gx": 4, "gy": 14, "stage": 0, "flipped": false },
+        { "part_id": "booster_side",    "gx": 7, "gy": 14, "stage": 0, "flipped": true },
+        { "part_id": "engine_cluster",  "gx": 5, "gy": 19, "stage": 0 }
+      ]
+    },
+    "solar_diver": {
+      "name": "Solar Diver / Deep-Space Heavy (3-Core)",
+      "target_body": "sun",
+      "fuel_pct": 100.0,
+      "parts": [
+        { "part_id": "nose_blunt",      "gx": 5, "gy": 1,  "stage": 3 },
+        { "part_id": "capsule_science", "gx": 5, "gy": 2,  "stage": 3 },
+        { "part_id": "heat_shield",     "gx": 5, "gy": 4,  "stage": 2 },
+        { "part_id": "tank_large",      "gx": 5, "gy": 5,  "stage": 2 },
+        { "part_id": "tank_slim",       "gx": 4, "gy": 6,  "stage": 2, "flipped": false },
+        { "part_id": "tank_slim",       "gx": 7, "gy": 6,  "stage": 2, "flipped": true },
+        { "part_id": "engine_wide",     "gx": 5, "gy": 10, "stage": 2 },
+        { "part_id": "separator",       "gx": 5, "gy": 12, "stage": 1 },
+        { "part_id": "tank_large",      "gx": 5, "gy": 13, "stage": 0 },
+        { "part_id": "booster_side",    "gx": 4, "gy": 13, "stage": 0, "flipped": false },
+        { "part_id": "booster_side",    "gx": 7, "gy": 13, "stage": 0, "flipped": true },
+        { "part_id": "engine_cluster",  "gx": 5, "gy": 18, "stage": 0 }
+      ]
+    },
+    "pluto_cargo": {
+      "name": "Pluto / Ceres Cargo Heavy",
+      "target_body": "pluto",
+      "fuel_pct": 100.0,
+      "parts": [
+        { "part_id": "nose_ogive",    "gx": 5, "gy": 1,  "stage": 3 },
+        { "part_id": "capsule_cargo", "gx": 5, "gy": 3,  "stage": 3 },
+        { "part_id": "tank_large",    "gx": 5, "gy": 5,  "stage": 2 },
+        { "part_id": "gear_wide",     "gx": 4, "gy": 8,  "stage": 3, "flipped": false },
+        { "part_id": "gear_wide",     "gx": 7, "gy": 8,  "stage": 3, "flipped": true },
+        { "part_id": "engine_wide",   "gx": 5, "gy": 10, "stage": 2 },
+        { "part_id": "separator",     "gx": 5, "gy": 12, "stage": 1 },
+        { "part_id": "tank_large",    "gx": 5, "gy": 13, "stage": 0 },
+        { "part_id": "booster_side",  "gx": 4, "gy": 13, "stage": 0, "flipped": false },
+        { "part_id": "booster_side",  "gx": 7, "gy": 13, "stage": 0, "flipped": true },
+        { "part_id": "engine_cluster","gx": 5, "gy": 18, "stage": 0 }
+      ]
+    }
+  }
+}
