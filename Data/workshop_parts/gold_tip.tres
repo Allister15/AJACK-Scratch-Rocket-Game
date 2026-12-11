@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="PartData" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://Script/Core/part_data.gd" id="1"]
+[ext_resource type="Texture2D" path="res://Assets/Parts/gold_tip_icon.png" id="2"]
+[ext_resource type="Texture2D" path="res://Assets/Parts/gold_tip_sprite.png" id="3"]
+
+[resource]
+script = ExtResource("1")
+id = &"gold_tip"
+display_name = "Gold Tip"
+category = 0
+icon = ExtResource("2")
+sprite = ExtResource("3")
+star_cost = 100
+unlock_level = 1
+stats = {
+"fuel": 1.0,
+"thrust": 1.2,
+"weight": 1.0
+}

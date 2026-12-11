@@ -1,0 +1,24 @@
+class_name RocketView extends Node2D
+## Draws a RocketBlueprint. Used in the main menu showcase, the workshop bay
+## and (later) the hangar. Author all part textures on the same canvas width
+## with the pivot at the slot anchor so they stack without per-part offsets.
+
+@onready var sprites := {
+	PartData.Category.NOSE: $Nose,
+	PartData.Category.BODY: $Body,
+	PartData.Category.FINS: $Fins,
+	PartData.Category.ENGINE: $Engine,
+}
+
+func show_blueprint(bp: RocketBlueprint) -> void:
+	for cat in sprites:
+		set_part(cat, GameState.get_part(bp.get_part(cat)), false)
+
+func set_part(cat: int, part: PartData, animate := true) -> void:
+	var s: Sprite2D = sprites[cat]
+	s.visible = part != null
+	s.texture = part.sprite if part else null
+	if animate and part:
+		s.scale = Vector2.ONE * 0.6
+		create_tween().tween_property(s, "scale", Vector2.ONE, 0.35) \
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

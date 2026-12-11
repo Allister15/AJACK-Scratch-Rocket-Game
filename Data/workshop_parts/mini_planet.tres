@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="PartData" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://Script/Core/part_data.gd" id="1"]
+[ext_resource type="Texture2D" path="res://Assets/Parts/mini_planet_icon.png" id="2"]
+[ext_resource type="Texture2D" path="res://Assets/Parts/mini_planet_sprite.png" id="3"]
+
+[resource]
+script = ExtResource("1")
+id = &"mini_planet"
+display_name = "Planet"
+category = 4
+icon = ExtResource("2")
+sprite = ExtResource("3")
+star_cost = 0
+unlock_level = 3
+stats = {
+"fuel": 1.0,
+"thrust": 1.0,
+"weight": 1.0
+}
