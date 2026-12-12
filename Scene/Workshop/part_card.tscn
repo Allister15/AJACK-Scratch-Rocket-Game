@@ -1,0 +1,192 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Theme" path="res://Assets/UI/theme.tres" id="1_wbfpt"]
+[ext_resource type="Script" path="res://Script/Workshop/part_card.gd" id="2_sig55"]
+[ext_resource type="Texture2D" path="res://Assets/UI/lock.png" id="3_je5ja"]
+[ext_resource type="Texture2D" path="res://Assets/UI/star.png" id="4_t27df"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_avtmt"]
+bg_color = Color(0.8, 0.9, 0.98, 1)
+border_color = Color(0, 0, 0, 0)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_607t3"]
+bg_color = Color(0.2, 0.4, 0.72, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.1, 0.22, 0.48, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_tkt3h"]
+content_margin_left = 8.0
+content_margin_top = 1.0
+content_margin_right = 8.0
+content_margin_bottom = 1.0
+bg_color = Color(0.898039, 0.282353, 0.227451, 1)
+border_color = Color(0, 0, 0, 0)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[node name="PartCard" type="PanelContainer"]
+custom_minimum_size = Vector2(180, 196)
+mouse_default_cursor_shape = 2
+theme = ExtResource("1_wbfpt")
+theme_type_variation = &"Card"
+script = ExtResource("2_sig55")
+
+[node name="Layers" type="Control" parent="."]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="IconBg" type="Panel" parent="Layers"]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 0.72
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_avtmt")
+
+[node name="LockOverlay" type="Panel" parent="Layers"]
+unique_name_in_owner = true
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 0.72
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_607t3")
+
+[node name="LockedTag" type="Label" parent="Layers/LockOverlay"]
+layout_mode = 0
+offset_left = 8.0
+offset_top = 8.0
+offset_right = 8.0
+offset_bottom = 8.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_tkt3h")
+theme_override_font_sizes/font_size = 20
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+text = "LOCKED"
+
+[node name="Icon" type="TextureRect" parent="Layers"]
+unique_name_in_owner = true
+layout_mode = 0
+anchor_left = 0.08
+anchor_top = 0.04
+anchor_right = 0.92
+anchor_bottom = 0.7
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="MysteryMark" type="Control" parent="Layers"]
+unique_name_in_owner = true
+anchors_preset = 0
+anchor_right = 1.0
+anchor_bottom = 0.72
+mouse_filter = 2
+
+[node name="Q" type="Label" parent="Layers/MysteryMark"]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_font_sizes/font_size = 110
+theme_override_colors/font_color = Color(1, 0.788235, 0.2, 1)
+theme_override_colors/font_outline_color = Color(0.109804, 0.164706, 0.333333, 1)
+theme_override_constants/outline_size = 12
+text = "?"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="SmallLock" type="TextureRect" parent="Layers/MysteryMark"]
+layout_mode = 0
+anchor_left = 0.74
+anchor_top = 0.04
+anchor_right = 0.96
+anchor_bottom = 0.26
+mouse_filter = 2
+texture = ExtResource("3_je5ja")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Padlock" type="TextureRect" parent="Layers"]
+unique_name_in_owner = true
+layout_mode = 0
+anchor_left = 0.26
+anchor_top = 0.12
+anchor_right = 0.74
+anchor_bottom = 0.62
+mouse_filter = 2
+texture = ExtResource("3_je5ja")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="OwnedStar" type="TextureRect" parent="Layers"]
+unique_name_in_owner = true
+layout_mode = 0
+anchor_left = 0.76
+anchor_top = 0.03
+anchor_right = 0.97
+anchor_bottom = 0.22
+mouse_filter = 2
+texture = ExtResource("4_t27df")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="NameLabel" type="Label" parent="Layers"]
+unique_name_in_owner = true
+layout_mode = 0
+anchor_top = 0.74
+anchor_right = 1.0
+anchor_bottom = 0.99
+theme_override_font_sizes/font_size = 27
+theme_override_colors/font_color = Color(0.1, 0.2, 0.42, 1)
+text = "Part"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="PriceBox" type="HBoxContainer" parent="Layers"]
+unique_name_in_owner = true
+layout_mode = 0
+anchor_top = 0.74
+anchor_right = 1.0
+anchor_bottom = 0.99
+mouse_filter = 2
+theme_override_constants/separation = 6
+alignment = 1
+
+[node name="PriceStar" type="TextureRect" parent="Layers/PriceBox"]
+custom_minimum_size = Vector2(34, 34)
+layout_mode = 2
+mouse_filter = 2
+texture = ExtResource("4_t27df")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="PriceLabel" type="Label" parent="Layers/PriceBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 34
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_outline_color = Color(0.109804, 0.164706, 0.333333, 1)
+theme_override_constants/outline_size = 7
+text = "100"
+vertical_alignment = 1
+
+[node name="LevelLabel" type="Label" parent="Layers"]
+unique_name_in_owner = true
+layout_mode = 0
+anchor_top = 0.74
+anchor_right = 1.0
+anchor_bottom = 0.99
+theme_override_font_sizes/font_size = 26
+theme_override_colors/font_color = Color(0.18, 0.33, 0.62, 1)
+text = "LV. 2 UNLOCK"
+horizontal_alignment = 1
+vertical_alignment = 1
