@@ -1,10 +1,9 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Theme" path="res://Assets/UI/theme.tres" id="1_0vdwi"]
 [ext_resource type="Script" path="res://Script/Flight/flight_placeholder.gd" id="2_e5i2r"]
 [ext_resource type="Texture2D" path="res://Assets/UI/Backgrounds/flight_bg.png" id="3_7lrom"]
 [ext_resource type="PackedScene" path="res://Scene/Shared/rocket_view.tscn" id="4_irq83"]
-[ext_resource type="Script" path="res://Script/Core/rocket_view.gd" id="5_0f6w5"]
 [ext_resource type="Texture2D" path="res://Assets/UI/arrow_back.png" id="6_8ffjj"]
 
 [node name="Flight" type="Control"]
@@ -23,11 +22,10 @@ mouse_filter = 2
 texture = ExtResource("3_7lrom")
 expand_mode = 1
 
-[node name="RocketView" type="Node2D" parent="." instance=ExtResource("4_irq83")]
+[node name="RocketView" parent="." instance=ExtResource("4_irq83")]
 unique_name_in_owner = true
 position = Vector2(960, 560)
 scale = Vector2(0.8, 0.8)
-script = ExtResource("5_0f6w5")
 
 [node name="Title" type="Label" parent="."]
 layout_mode = 0

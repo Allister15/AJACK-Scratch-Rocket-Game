@@ -24,9 +24,20 @@ func setup(p: PartData) -> void:
 
 func _ready() -> void:
 	# Child controls must IGNORE the mouse so this card receives drag + taps.
-	GameState.stars_changed.connect(func(_v): refresh())
-	GameState.level_changed.connect(func(_v): refresh())
-	GameState.part_unlocked.connect(func(_id): refresh())
+	GameState.stars_changed.connect(_on_state_changed)
+	GameState.level_changed.connect(_on_state_changed)
+	GameState.part_unlocked.connect(_on_state_changed)
+	refresh()
+
+func _exit_tree() -> void:
+	if GameState.stars_changed.is_connected(_on_state_changed):
+		GameState.stars_changed.disconnect(_on_state_changed)
+	if GameState.level_changed.is_connected(_on_state_changed):
+		GameState.level_changed.disconnect(_on_state_changed)
+	if GameState.part_unlocked.is_connected(_on_state_changed):
+		GameState.part_unlocked.disconnect(_on_state_changed)
+
+func _on_state_changed(_arg: Variant = null) -> void:
 	refresh()
 
 func refresh() -> void:
@@ -66,7 +77,8 @@ func _get_drag_data(_at: Vector2) -> Variant:
 	return {"type": "rocket_part", "part_id": part.id}
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+	var mb := event as InputEventMouseButton
+	if mb and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 		match state:
 			PartData.State.BUYABLE:
 				buy_requested.emit(part)

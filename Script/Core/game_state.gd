@@ -51,7 +51,10 @@ func parts_in(cat: PartData.Category) -> Array[PartData]:
 	for p: PartData in parts.values():
 		if p.category == cat:
 			out.append(p)
-	out.sort_custom(func(a, b): return [a.unlock_level, a.star_cost] < [b.unlock_level, b.star_cost])
+	out.sort_custom(func(a: PartData, b: PartData) -> bool:
+		if a.unlock_level != b.unlock_level:
+			return a.unlock_level < b.unlock_level
+		return a.star_cost < b.star_cost)
 	return out
 
 func get_part_state(p: PartData) -> PartData.State:
@@ -111,10 +114,10 @@ func save_game() -> void:
 func load_game() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
 		return
-	var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
-	if not d is Dictionary:
+	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if not (d is Dictionary):
 		return
-	player_name = d.get("name", player_name)
+	player_name = str(d.get("name", player_name))
 	stars = int(d.get("stars", stars))
 	bolts = int(d.get("bolts", bolts))
 	level = int(d.get("level", level))
@@ -122,4 +125,6 @@ func load_game() -> void:
 	owned.clear()
 	for id in d.get("owned", []):
 		owned[StringName(id)] = true
-	blueprint = RocketBlueprint.from_dict(d.get("blueprint", {}))
+	var bp_data: Variant = d.get("blueprint", {})
+	if bp_data is Dictionary:
+		blueprint = RocketBlueprint.from_dict(bp_data)

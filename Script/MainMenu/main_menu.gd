@@ -14,6 +14,12 @@ const BADGES_SCENE := "res://Scene/Badges/badges.tscn"
 @onready var fly_button: Button = %FlyButton
 @onready var quit_dialog: ConfirmationDialog = %QuitDialog
 
+var _say_tween: Tween
+
+func _exit_tree() -> void:
+	if GameState.xp_changed.is_connected(_update_xp):
+		GameState.xp_changed.disconnect(_update_xp)
+
 func _ready() -> void:
 	name_label.text = GameState.player_name
 	_update_xp(GameState.xp, GameState.xp_needed())
@@ -49,6 +55,7 @@ func _go_or_soon(path: String) -> void:
 
 func _wire(btn: Button, action: Callable) -> void:
 	btn.pressed.connect(action)
+	btn.pivot_offset = btn.size / 2
 	btn.resized.connect(func(): btn.pivot_offset = btn.size / 2)
 	btn.mouse_entered.connect(_scale_to.bind(btn, 1.06))
 	btn.mouse_exited.connect(_scale_to.bind(btn, 1.0))
@@ -73,7 +80,11 @@ func _update_xp(xp: int, needed: int) -> void:
 func _say(text: String) -> void:
 	robot_bubble.text = text
 	robot_bubble.show()
-	get_tree().create_timer(3.0).timeout.connect(robot_bubble.hide)
+	if _say_tween and _say_tween.is_valid():
+		_say_tween.kill()
+	_say_tween = create_tween()
+	_say_tween.tween_interval(3.0)
+	_say_tween.tween_callback(robot_bubble.hide)
 
 func _intro() -> void:
 	var i := 0

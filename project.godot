@@ -11,10 +11,18 @@ config_version=5
 [application]
 
 config/name="Scratch Rocket"
+run/main_scene="res://Scene/MainMenu/main_menu.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
+
+[autoload]
+
+GameState="*res://Script/Core/game_state.gd"
+SceneRouter="*res://Script/Core/scene_router.gd"
 
 [display]
 
+window/size/viewport_width=1920
+window/size/viewport_height=1080
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 

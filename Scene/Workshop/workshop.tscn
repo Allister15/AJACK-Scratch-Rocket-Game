@@ -1,4 +1,4 @@
-[gd_scene load_steps=32 format=3]
+[gd_scene load_steps=29 format=3]
 
 [ext_resource type="Theme" path="res://Assets/UI/theme.tres" id="1_lb50c"]
 [ext_resource type="Script" path="res://Script/Workshop/workshop.gd" id="2_usjsw"]
@@ -6,12 +6,9 @@
 [ext_resource type="Script" path="res://Script/Workshop/assembly_bay.gd" id="4_12lvb"]
 [ext_resource type="Texture2D" path="res://Assets/UI/ghost.png" id="5_lwfnx"]
 [ext_resource type="PackedScene" path="res://Scene/Shared/rocket_view.tscn" id="6_trabd"]
-[ext_resource type="Script" path="res://Script/Core/rocket_view.gd" id="7_7bi8o"]
 [ext_resource type="Texture2D" path="res://Assets/UI/arrow_back.png" id="8_ttrvh"]
 [ext_resource type="PackedScene" path="res://Scene/Workshop/step_tracker.tscn" id="9_so2rt"]
-[ext_resource type="Script" path="res://Script/Workshop/step_tracker.gd" id="10_7vqbp"]
 [ext_resource type="PackedScene" path="res://Scene/Shared/currency_bar.tscn" id="11_stbbw"]
-[ext_resource type="Script" path="res://Script/Core/currency_bar.gd" id="12_jawri"]
 [ext_resource type="Texture2D" path="res://Assets/UI/lock.png" id="13_337y6"]
 [ext_resource type="Texture2D" path="res://Assets/UI/undo.png" id="14_id3pu"]
 [ext_resource type="Texture2D" path="res://Assets/UI/redo.png" id="15_4k7ym"]
@@ -205,9 +202,8 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_mak58")
 position = Vector2(495, 374)
 scale = Vector2(0.65, 0.65)
 
-[node name="RocketView" type="Node2D" parent="AssemblyBay/RocketAnchor" instance=ExtResource("6_trabd")]
+[node name="RocketView" parent="AssemblyBay/RocketAnchor" instance=ExtResource("6_trabd")]
 unique_name_in_owner = true
-script = ExtResource("7_7bi8o")
 
 [node name="BayTitle" type="Label" parent="AssemblyBay"]
 layout_mode = 0
@@ -252,26 +248,19 @@ theme_override_constants/outline_size = 8
 text = "ROCKET WORKSHOP"
 horizontal_alignment = 1
 
-[node name="StepTracker" type="PanelContainer" parent="." instance=ExtResource("9_so2rt")]
+[node name="StepTracker" parent="." instance=ExtResource("9_so2rt")]
 unique_name_in_owner = true
 layout_mode = 0
 offset_left = 765.0
 offset_right = 1165.0
 offset_bottom = 130.0
-theme = ExtResource("1_lb50c")
-theme_type_variation = &"Glass"
-script = ExtResource("10_7vqbp")
 
-[node name="CurrencyBar" type="PanelContainer" parent="." instance=ExtResource("11_stbbw")]
-custom_minimum_size = Vector2(300, 64)
+[node name="CurrencyBar" parent="." instance=ExtResource("11_stbbw")]
 layout_mode = 0
 offset_left = 1322.0
 offset_top = 36.0
 offset_right = 1632.0
 offset_bottom = 102.0
-theme = ExtResource("1_lb50c")
-theme_type_variation = &"Pill"
-script = ExtResource("12_jawri")
 
 [node name="TestFlyButton" type="Button" parent="."]
 unique_name_in_owner = true

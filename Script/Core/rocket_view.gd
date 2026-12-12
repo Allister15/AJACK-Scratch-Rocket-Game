@@ -15,7 +15,9 @@ func show_blueprint(bp: RocketBlueprint) -> void:
 		set_part(cat, GameState.get_part(bp.get_part(cat)), false)
 
 func set_part(cat: int, part: PartData, animate := true) -> void:
-	var s: Sprite2D = sprites[cat]
+	var s: Sprite2D = sprites.get(cat)
+	if s == null:
+		return
 	s.visible = part != null
 	s.texture = part.sprite if part else null
 	if animate and part:

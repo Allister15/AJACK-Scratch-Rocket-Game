@@ -12,12 +12,22 @@ func _ready() -> void:
 	_bolts = GameState.bolts
 	stars_label.text = _fmt(_stars)
 	bolts_label.text = _fmt(_bolts)
-	GameState.stars_changed.connect(func(v: int):
-		_count(stars_label, _stars, v)
-		_stars = v)
-	GameState.bolts_changed.connect(func(v: int):
-		_count(bolts_label, _bolts, v)
-		_bolts = v)
+	GameState.stars_changed.connect(_on_stars_changed)
+	GameState.bolts_changed.connect(_on_bolts_changed)
+
+func _exit_tree() -> void:
+	if GameState.stars_changed.is_connected(_on_stars_changed):
+		GameState.stars_changed.disconnect(_on_stars_changed)
+	if GameState.bolts_changed.is_connected(_on_bolts_changed):
+		GameState.bolts_changed.disconnect(_on_bolts_changed)
+
+func _on_stars_changed(v: int) -> void:
+	_count(stars_label, _stars, v)
+	_stars = v
+
+func _on_bolts_changed(v: int) -> void:
+	_count(bolts_label, _bolts, v)
+	_bolts = v
 
 func _count(label: Label, from: int, to: int) -> void:
 	create_tween().tween_method(func(v: float): label.text = _fmt(int(v)), float(from), float(to), 0.4)

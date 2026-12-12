@@ -23,9 +23,13 @@ func _ready() -> void:
 		var b: Button = _tabs[cat]
 		b.toggle_mode = true
 		b.button_group = group
-		b.toggled.connect(func(on: bool): if on: show_category(cat))
+		b.toggled.connect(_on_tab_toggled.bind(cat))
 	buy_dialog.confirmed.connect(_on_buy_confirmed)
 	show_category(PartData.Category.NOSE)
+
+func _on_tab_toggled(on: bool, cat: PartData.Category) -> void:
+	if on:
+		show_category(cat)
 
 func show_category(cat: PartData.Category) -> void:
 	current = cat

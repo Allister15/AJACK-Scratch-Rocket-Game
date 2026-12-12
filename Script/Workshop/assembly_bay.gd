@@ -40,7 +40,7 @@ func _notification(what: int) -> void:
 
 func _part_from(data: Variant) -> PartData:
 	if data is Dictionary and data.get("type") == "rocket_part":
-		return GameState.get_part(data["part_id"])
+		return GameState.get_part(StringName(data.get("part_id", &"")))
 	return null
 
 func _clear_highlight() -> void:

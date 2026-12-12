@@ -35,6 +35,11 @@ const TIPS := [
 var _bp: RocketBlueprint
 var _history := UndoRedo.new()   # Godot's built-in undo/redo
 
+func _exit_tree() -> void:
+	if _history:
+		_history.free()
+		_history = null
+
 func _ready() -> void:
 	_bp = GameState.blueprint.duplicate_bp()   # edit a copy; commit on save/leave
 	rocket_view.show_blueprint(_bp)
@@ -55,7 +60,7 @@ func _ready() -> void:
 	_refresh_ui()
 	var step := _next_empty_step()
 	if step != -1:
-		tray.show_category(step)
+		tray.show_category(step as PartData.Category)
 		_say(STEP_HINTS[step])
 
 # ---------- placing parts (every change goes through UndoRedo) ----------
@@ -71,7 +76,7 @@ func _on_part_dropped(part: PartData) -> void:
 
 	var nxt := _next_empty_step()
 	if nxt != -1:
-		tray.show_category(nxt)
+		tray.show_category(nxt as PartData.Category)
 		_say(STEP_HINTS[nxt])
 	else:
 		_say("Looks awesome! Hit TEST FLY!")
@@ -99,7 +104,7 @@ func _restore(slots: Dictionary) -> void:
 func _next_empty_step() -> int:
 	for cat in STEP_ORDER:
 		if not _bp.slots.has(cat):
-			return cat
+			return int(cat)
 	return -1
 
 func _refresh_ui() -> void:

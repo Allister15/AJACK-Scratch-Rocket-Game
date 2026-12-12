@@ -1,16 +1,14 @@
-[gd_scene load_steps=23 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Theme" path="res://Assets/UI/theme.tres" id="1_ng44y"]
 [ext_resource type="Script" path="res://Script/MainMenu/main_menu.gd" id="2_6d53q"]
 [ext_resource type="Texture2D" path="res://Assets/UI/Backgrounds/menu_bg.png" id="3_a5hdt"]
 [ext_resource type="PackedScene" path="res://Scene/Shared/rocket_view.tscn" id="4_asfqy"]
-[ext_resource type="Script" path="res://Script/Core/rocket_view.gd" id="5_qw104"]
 [ext_resource type="Texture2D" path="res://Assets/UI/astronaut.png" id="6_nyc1d"]
 [ext_resource type="Texture2D" path="res://Assets/UI/robot.png" id="7_vjvry"]
 [ext_resource type="Texture2D" path="res://Assets/UI/avatar.png" id="8_oqxsr"]
 [ext_resource type="Texture2D" path="res://Assets/UI/star.png" id="9_ad07m"]
 [ext_resource type="PackedScene" path="res://Scene/Shared/currency_bar.tscn" id="10_ircqy"]
-[ext_resource type="Script" path="res://Script/Core/currency_bar.gd" id="11_4s2fb"]
 [ext_resource type="Texture2D" path="res://Assets/UI/gear.png" id="12_63ltx"]
 [ext_resource type="Texture2D" path="res://Assets/UI/music.png" id="13_o4wvo"]
 [ext_resource type="Texture2D" path="res://Assets/UI/speaker.png" id="14_cxwyh"]
@@ -91,10 +89,9 @@ theme_override_constants/shadow_outline_size = 30
 text = "ROCKET"
 horizontal_alignment = 1
 
-[node name="RocketView" type="Node2D" parent="." instance=ExtResource("4_asfqy")]
+[node name="RocketView" parent="." instance=ExtResource("4_asfqy")]
 unique_name_in_owner = true
 position = Vector2(540, 640)
-script = ExtResource("5_qw104")
 
 [node name="Astronaut" type="TextureRect" parent="."]
 layout_mode = 0
@@ -196,16 +193,12 @@ size_flags_vertical = 4
 value = 35.0
 show_percentage = false
 
-[node name="CurrencyBar" type="PanelContainer" parent="." instance=ExtResource("10_ircqy")]
-custom_minimum_size = Vector2(300, 64)
+[node name="CurrencyBar" parent="." instance=ExtResource("10_ircqy")]
 layout_mode = 0
 offset_left = 1322.0
 offset_top = 36.0
 offset_right = 1632.0
 offset_bottom = 102.0
-theme = ExtResource("1_ng44y")
-theme_type_variation = &"Pill"
-script = ExtResource("11_4s2fb")
 
 [node name="SettingsButton" type="Button" parent="."]
 layout_mode = 0
