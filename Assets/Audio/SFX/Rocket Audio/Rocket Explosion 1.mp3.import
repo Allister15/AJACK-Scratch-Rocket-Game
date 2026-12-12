@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://bntfk6irpoq6k"
+path="res://.godot/imported/Rocket Explosion 1.mp3-479fca71fec21c0e685ade998e36e5c7.mp3str"
+
+[deps]
+
+source_file="res://Assets/Audio/SFX/Rocket Audio/Rocket Explosion 1.mp3"
+dest_files=["res://.godot/imported/Rocket Explosion 1.mp3-479fca71fec21c0e685ade998e36e5c7.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

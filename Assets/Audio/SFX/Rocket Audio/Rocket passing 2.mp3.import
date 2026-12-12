@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dsuob76av8fyv"
+path="res://.godot/imported/Rocket passing 2.mp3-e4d9a36dd2d6aa5532a227283e41324f.mp3str"
+
+[deps]
+
+source_file="res://Assets/Audio/SFX/Rocket Audio/Rocket passing 2.mp3"
+dest_files=["res://.godot/imported/Rocket passing 2.mp3-e4d9a36dd2d6aa5532a227283e41324f.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

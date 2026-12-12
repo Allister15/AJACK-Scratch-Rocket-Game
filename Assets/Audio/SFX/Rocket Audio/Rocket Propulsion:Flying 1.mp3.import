@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cxt1wofsxkigk"
+path="res://.godot/imported/Rocket Propulsion:Flying 1.mp3-a2af723a5426b8581982cd14d8d7871e.mp3str"
+
+[deps]
+
+source_file="res://Assets/Audio/SFX/Rocket Audio/Rocket Propulsion:Flying 1.mp3"
+dest_files=["res://.godot/imported/Rocket Propulsion:Flying 1.mp3-a2af723a5426b8581982cd14d8d7871e.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
