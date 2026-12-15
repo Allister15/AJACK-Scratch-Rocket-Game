@@ -9,7 +9,7 @@ const SKINS := [
 		"text": Color("ffe27a"), "edge": Color("2a0505"), "trim": Color("f0a63a"), "bell": Color("b8743f")},
 	{"id": "obedoza_engine", "name": "OBEDOZA", "title": "Obedoza Tide", "theme": "waves", "bells": 2,
 		"text": Color("f4fdff"), "edge": Color("04213f"), "trim": Color("9fd8ea"), "bell": Color("7f9db0")},
-	{"id": "cantella_engine", "name": "CANTELLA", "title": "Cantella Royal", "theme": "royal", "bells": 3,
+	{"id": "cantela_engine", "name": "CANTELA", "title": "Cantela Royal", "theme": "royal", "bells": 3,
 		"text": Color("ffe9a8"), "edge": Color("24093d"), "trim": Color("e9bd4c"), "bell": Color("d3a23c")},
 	{"id": "sabio_engine", "name": "SABIO", "title": "Sabio Circuit", "theme": "circuit", "bells": 1,
 		"text": Color("c9ffd9"), "edge": Color("02251b"), "trim": Color("3df0a0"), "bell": Color("4b5a5c")},

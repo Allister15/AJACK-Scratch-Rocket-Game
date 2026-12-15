@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d0atrjq4gq713"
-path="res://.godot/imported/cantella_engine_sprite.png-246d3e7891543ec1e4b7910928f3bb8b.ctex"
+uid="uid://c1ox8ikbmmmk0"
+path="res://.godot/imported/cantela_engine_icon.png-d7dd6fa31db34d242fc9ad3f581d8985.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Assets/Parts/cantella_engine_sprite.png"
-dest_files=["res://.godot/imported/cantella_engine_sprite.png-246d3e7891543ec1e4b7910928f3bb8b.ctex"]
+source_file="res://Assets/Parts/cantela_engine_icon.png"
+dest_files=["res://.godot/imported/cantela_engine_icon.png-d7dd6fa31db34d242fc9ad3f581d8985.ctex"]
 
 [params]
 
