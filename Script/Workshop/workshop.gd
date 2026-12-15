@@ -1,7 +1,7 @@
 extends Control
 
 const MENU_SCENE := "res://Scene/MainMenu/main_menu.tscn"
-const FLIGHT_SCENE := "res://Scene/Flight/flight_placeholder.tscn"
+const FLIGHT_SCENE := "res://Scene/Flight/flight.tscn"
 const STEP_ORDER := [
 	PartData.Category.NOSE, PartData.Category.BODY,
 	PartData.Category.FINS, PartData.Category.ENGINE,
