@@ -7,7 +7,6 @@ const MENU_SCENE := "res://Scene/MainMenu/main_menu.tscn"
 const WORKSHOP_SCENE := "res://Scene/Workshop/workshop.tscn"
 const FLIGHT_SCENE := "res://Scene/Flight/flight.tscn"
 const SFX_DIR := "res://Assets/Audio/SFX/Rocket Audio/"
-const XP_REWARD: int = 150
 const Level := NotificationFeed.Level
 const THROTTLE_RATE: float = 0.6   ## same rate as the original demo (per second)
 
@@ -39,6 +38,7 @@ func _ready() -> void:
 	outcome_layer.add_child(outcome)
 	outcome.restart_pressed.connect(_restart)
 	outcome.menu_pressed.connect(_go_menu)
+	outcome.next_pressed.connect(_fly_to)
 	outcome.workshop_pressed.connect(func(): SceneRouter.go_to(WORKSHOP_SCENE))
 	outcome.continue_pressed.connect(outcome.hide_panel)
 
@@ -57,7 +57,7 @@ func _ready() -> void:
 		set_process_unhandled_input(false)
 		return
 
-	world = FlightWorld.new()
+	world = FlightWorld.new(GameState.destination)
 	spec = RocketAssembler.build_spec(GameState.blueprint)
 	sim = FlightSim.new()
 	sim.setup(world, spec)
@@ -90,6 +90,7 @@ func _ready() -> void:
 	hud.bind(sim, spec, cam)
 	hud.stage_requested.connect(func(): sim.do_stage())
 	hud.engine_toggle_requested.connect(func(): sim.toggle_engine())
+	hud.chute_requested.connect(func(): sim.toggle_chute())
 	hud.throttle_requested.connect(func(v: float): sim.set_throttle(v))
 	hud.menu_requested.connect(_go_menu)
 
@@ -133,12 +134,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed(&"fl_map"):
 		_toggle_map()
+	elif event.is_action_pressed(&"fl_solar_system") and map.visible:
+		map.toggle_solar_system()
 	elif event.is_action_pressed(&"ui_cancel") and map.visible:
 		_toggle_map()
 	elif event.is_action_pressed(&"fl_engine_toggle"):
 		sim.toggle_engine()
 	elif event.is_action_pressed(&"fl_stage"):
 		sim.do_stage()
+	elif event.is_action_pressed(&"fl_chute"):
+		sim.toggle_chute()
+	elif event.is_action_pressed(&"fl_destination"):
+		_cycle_destination()
 	elif event.is_action_pressed(&"fl_throttle_max"):
 		sim.set_throttle(1.0)
 	elif event.is_action_pressed(&"fl_warp_up"):
@@ -147,7 +154,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		sim.change_warp(-1)
 	elif event.is_action_pressed(&"fl_camera"):
 		cam.cycle_mode()
-	elif event.is_action_pressed(&"fl_restart") and sim.state == FlightSim.State.CRASHED:
+	elif event.is_action_pressed(&"fl_restart") and (sim.state == FlightSim.State.CRASHED or sim.out_of_fuel()):
 		_restart()
 	elif event is InputEventMouseButton and not map.visible:
 		var mb := event as InputEventMouseButton
@@ -160,6 +167,30 @@ func _unhandled_input(event: InputEvent) -> void:
 	else:
 		return
 	get_viewport().set_input_as_handled()
+
+
+## On the pad only: switch to the next unlocked destination.
+func _cycle_destination() -> void:
+	if sim.state != FlightSim.State.PAD:
+		return
+	var ids: Array[StringName] = GameState.DESTINATIONS
+	var i: int = ids.find(world.dest_id)
+	for k in range(1, ids.size()):
+		var id: StringName = ids[(i + k) % ids.size()]
+		if GameState.is_destination_unlocked(id):
+			_fly_to(id)
+			return
+	hud.notify("%s LOCKED" % String(GameState.next_destination(world.dest_id)).to_upper(), Level.WARNING,
+		"Land on %s first" % _dest_title())
+
+
+func _fly_to(id: StringName) -> void:
+	GameState.set_destination(id)
+	_restart()
+
+
+func _dest_title() -> String:
+	return "the Moon" if world.dest_id == &"moon" else world.dest_name.capitalize()
 
 
 func _toggle_map() -> void:
@@ -179,6 +210,7 @@ func _sync_visuals() -> void:
 	rocket.scale = Vector2(s, s)
 	rocket.rotation = cam.node_rotation(sim.angle)
 	rocket.visible = sim.state != FlightSim.State.CRASHED
+	rocket.set_chute(sim.chute_inflation)
 	var vacuum: float = 1.0 - clampf(sim.air_rho / 0.25, 0.0, 1.0)
 	rocket.set_flame(sim.throttle if sim.engine_can_fire() else 0.0, vacuum, sim.stage_index)
 	for d in sim.debris:
@@ -240,14 +272,20 @@ func _on_flight_event(id: StringName, data: Dictionary) -> void:
 		&"liftoff":
 			if bool(data.get("first", false)):
 				hud.notify("LIFTOFF", Level.SUCCESS, "Mission clock started")
-			elif data.get("body", &"") == &"moon":
-				hud.notify("LUNAR LIFTOFF", Level.SUCCESS, "Leaving the Moon")
+			elif data.get("body", &"") == world.dest_id:
+				hud.notify("%s LIFTOFF" % world.dest_adjective(), Level.SUCCESS, "Leaving %s" % _dest_title())
 			else:
 				hud.notify("LIFTOFF", Level.SUCCESS, "Relaunch from Earth")
 		&"max_q":
 			hud.notify("MAXIMUM DYNAMIC PRESSURE", Level.WARNING, "Max-Q  %.1f kPa" % (float(data.get("q", 0.0)) / 1000.0))
 		&"stage_sep":
 			_on_stage_separation(data)
+		&"chute_deployed":
+			hud.notify("PARACHUTE DEPLOYED", Level.SUCCESS, "Press P again to release it")
+		&"chute_released":
+			hud.notify("PARACHUTE RELEASED", Level.WARNING)
+		&"chute_denied":
+			hud.notify("PARACHUTE UNAVAILABLE", Level.WARNING, String(data.get("reason", "")))
 		&"atmo_exit":
 			hud.notify("ATMOSPHERE EXIT", Level.INFO, "Above %s" % FlightFormat.dist(world.earth_atmo_height))
 		&"atmo_entry":
@@ -264,23 +302,24 @@ func _on_flight_event(id: StringName, data: Dictionary) -> void:
 			hud.notify("TIME WARP UNAVAILABLE", Level.WARNING, String(data.get("reason", "")))
 		&"warp_cancelled":
 			hud.notify("TIME WARP DISENGAGED", Level.WARNING, String(data.get("reason", "")))
-		&"soi_moon":
-			hud.notify("LUNAR SPHERE OF INFLUENCE", Level.INFO, "The Moon is now the reference body")
+		&"soi_dest":
+			hud.notify("%s SPHERE OF INFLUENCE" % world.dest_adjective(), Level.INFO, "Now measuring from %s" % _dest_title())
 		&"soi_earth":
-			hud.notify("LEFT LUNAR INFLUENCE", Level.INFO, "Earth is the reference body")
+			hud.notify("LEFT %s INFLUENCE" % world.dest_adjective(), Level.INFO, "Earth is the reference body")
 		&"touchdown":
 			hud.notify("TOUCHDOWN", Level.SUCCESS, "Safe landing on Earth")
 			_screen_burst(rocket.position + Vector2(0.0, 30.0), Color(0.7, 0.65, 0.55, 0.8), 30, 140.0, 1.6, 10.0)
-		&"moon_landing_success":
-			hud.notify("MOON LANDING SUCCESS", Level.SUCCESS, "Touchdown confirmed")
+		&"dest_landing_success":
+			hud.notify("%s LANDING SUCCESS" % world.dest_name, Level.SUCCESS, "Touchdown confirmed")
 			_screen_burst(rocket.position + Vector2(0.0, 30.0), Color(0.75, 0.75, 0.78, 0.8), 40, 150.0, 2.2, 9.0)
 			var xp: int = 0
 			if not _xp_awarded:
 				_xp_awarded = true
-				xp = XP_REWARD
+				xp = world.dest_xp
 				GameState.add_xp(xp)
+				GameState.mark_visited(world.dest_id)
 			var report: Dictionary = data.duplicate()
-			get_tree().create_timer(1.6).timeout.connect(func(): outcome.show_success(report, xp))
+			get_tree().create_timer(1.6).timeout.connect(func(): outcome.show_success(report, xp, GameState.next_destination(world.dest_id)))
 		&"crash":
 			hud.notify("VEHICLE LOST", Level.CRITICAL, sim.crash_reason)
 			_screen_burst(rocket.position, Color(1.0, 0.6, 0.2), 70, 320.0, 1.4, 16.0)

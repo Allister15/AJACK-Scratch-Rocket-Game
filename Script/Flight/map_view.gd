@@ -1,17 +1,19 @@
 class_name MapView
 extends Control
 ## Navigation map (toggle with M). Earth-centred inertial view, north-up, drawn from live data:
-## Earth, the Moon on its orbit and sphere of influence, the vehicle, its flown trail and its predicted
-## coasting path. Mouse wheel zooms, dragging pans, buttons re-centre.
+## Earth, the destination on its orbit and sphere of influence, the vehicle, its flown trail and its predicted
+## coasting path. A button (or N) switches to a chart of the whole solar system. Mouse wheel zooms, dragging pans, buttons re-centre.
 
 signal close_requested
 
-enum Focus { EARTH, VEHICLE, MOON, FREE }
+enum Focus { EARTH, VEHICLE, DEST, FREE }
 
 var sim: FlightSim
 var world: FlightWorld
 
 var _canvas: Control
+var _solar: SolarSystemView
+var _view_btn: Button
 var _info: Dictionary = {}
 var _zoom: float = 1.0e-5
 var _focus: int = Focus.EARTH
@@ -44,6 +46,17 @@ func setup(s: FlightSim) -> void:
 	_canvas.offset_bottom = -84.0
 	_canvas.draw.connect(_draw_canvas)
 	add_child(_canvas)
+
+	_solar = SolarSystemView.new()
+	_solar.anchor_right = 1.0
+	_solar.anchor_bottom = 1.0
+	_solar.offset_left = _canvas.offset_left
+	_solar.offset_right = _canvas.offset_right
+	_solar.offset_top = _canvas.offset_top
+	_solar.offset_bottom = _canvas.offset_bottom
+	_solar.visible = false
+	add_child(_solar)
+	_solar.setup(sim)
 
 	_build_info_panel()
 
@@ -84,9 +97,9 @@ func _build_info_panel() -> void:
 	v.add_child(HudStyle.label("NAVIGATION", 11, HudStyle.MUTED))
 	var rows := [
 		["ref", "REFERENCE BODY"], ["alt", "ALTITUDE"], ["ospd", "ORBITAL SPEED"], ["apo", "APOAPSIS"],
-		["per", "PERIAPSIS"], ["dearth", "DISTANCE TO EARTH"], ["dmoon", "DISTANCE TO MOON"],
-		["soi", "LUNAR SPHERE OF INFLUENCE"], ["lead", "MOON LEAD ANGLE"], ["ideal", "TRANSFER LEAD (HOHMANN)"],
-		["pass", "CLOSEST MOON PASS"], ["pred", "PREDICTED PATH"],
+		["per", "PERIAPSIS"], ["dearth", "DISTANCE TO EARTH"], ["dmoon", "DISTANCE TO %s" % world.dest_name],
+		["soi", "%s SPHERE OF INFLUENCE" % world.dest_adjective()], ["lead", "%s LEAD ANGLE" % world.dest_name], ["ideal", "TRANSFER LEAD (HOHMANN)"],
+		["pass", "CLOSEST %s PASS" % world.dest_name], ["pred", "PREDICTED PATH"],
 	]
 	for r in rows:
 		var h := HBoxContainer.new()
@@ -101,7 +114,7 @@ func _build_info_panel() -> void:
 	v.add_child(HudStyle.separator())
 	var btns := HBoxContainer.new()
 	btns.add_theme_constant_override("separation", 6)
-	for spec in [["VEHICLE", Focus.VEHICLE], ["EARTH", Focus.EARTH], ["MOON", Focus.MOON]]:
+	for spec in [["VEHICLE", Focus.VEHICLE], ["EARTH", Focus.EARTH], [world.dest_name, Focus.DEST]]:
 		var b := Button.new()
 		b.text = String(spec[0])
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -116,10 +129,28 @@ func _build_info_panel() -> void:
 	fit.pressed.connect(_fit)
 	btns.add_child(fit)
 	v.add_child(btns)
+	_view_btn = Button.new()
+	HudStyle.style_button(_view_btn, HudStyle.AMBER)
+	_view_btn.text = "SOLAR SYSTEM  [N]"
+	_view_btn.pressed.connect(toggle_solar_system)
+	v.add_child(_view_btn)
 	v.add_child(HudStyle.label("Wheel: zoom   Drag: pan   M / Esc: close", 11, HudStyle.MUTED))
 
 
+func toggle_solar_system() -> void:
+	_show_solar(not _solar.visible)
+
+
+func _show_solar(on: bool) -> void:
+	if on and not _solar.visible:
+		_solar.reset_view()
+	_solar.visible = on
+	_canvas.visible = not on
+	_view_btn.text = "FLIGHT MAP  [N]" if on else "SOLAR SYSTEM  [N]"
+
+
 func _set_focus(f: int) -> void:
+	_show_solar(false)
 	_focus = f
 	if f == Focus.EARTH:
 		_cx = 0.0
@@ -127,6 +158,9 @@ func _set_focus(f: int) -> void:
 
 
 func _fit() -> void:
+	if _solar.visible:
+		_solar.reset_view()
+		return
 	_fitted = true
 	_focus = Focus.EARTH
 	_cx = 0.0
@@ -134,7 +168,7 @@ func _fit() -> void:
 	var half: float = minf(_canvas.size.x, _canvas.size.y) * 0.5
 	if half < 50.0:
 		half = 300.0
-	_zoom = half / (world.moon_orbit_radius * 1.15)
+	_zoom = half / (world.dest_orbit_radius * 1.15)
 
 
 # ------------------------------------------------------------------ input
@@ -151,6 +185,10 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 	elif event is InputEventMouseMotion and _drag:
 		var mm := event as InputEventMouseMotion
+		if _solar.visible:
+			_solar.pan += mm.relative
+			accept_event()
+			return
 		if _focus != Focus.FREE:
 			_update_centre()
 			_focus = Focus.FREE
@@ -160,6 +198,9 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _zoom_by(f: float) -> void:
+	if _solar.visible:
+		_solar.zoom_by(f)
+		return
 	_zoom = clampf(_zoom * f, 2.0e-6, 0.08)
 
 
@@ -170,7 +211,7 @@ func _update_centre() -> void:
 		Focus.VEHICLE:
 			_cx = sim.x
 			_cy = sim.y
-		Focus.MOON:
+		Focus.DEST:
 			world.set_time(sim.t)
 			_cx = world.mx
 			_cy = world.my
@@ -214,11 +255,11 @@ func _update_info() -> void:
 		_txt("apo", "ESCAPE")
 		_txt("per", "--")
 	_txt("dearth", FlightFormat.dist(sqrt(sim.x * sim.x + sim.y * sim.y) - world.earth_radius))
-	_txt("dmoon", FlightFormat.dist(sim.moon_surface_dist))
-	_txt("soi", "INSIDE" if sim.ref_body == &"moon" else "outside",
-		HudStyle.GREEN if sim.ref_body == &"moon" else HudStyle.MUTED)
+	_txt("dmoon", FlightFormat.dist(sim.dest_surface_dist))
+	_txt("soi", "INSIDE" if sim.ref_body == world.dest_id else "outside",
+		HudStyle.GREEN if sim.ref_body == world.dest_id else HudStyle.MUTED)
 	if sim.ref_body == &"earth" and sim.state == FlightSim.State.FLYING:
-		_txt("lead", "%.0f°%s" % [sim.moon_lead_deg, "" if sim.orbit_dir_matches_moon else "  (retrograde)"])
+		_txt("lead", "%.0f°%s" % [sim.dest_lead_deg, "" if sim.orbit_dir_matches_dest else "  (retrograde)"])
 		_txt("ideal", "%.0f°" % sim.ideal_lead_deg)
 	else:
 		_txt("lead", "--", HudStyle.MUTED)
@@ -278,13 +319,13 @@ func _draw_canvas() -> void:
 		_circle(e, 7.0, Color(0.42, 0.68, 1.0, 0.4), 1.0)
 	cv.draw_string(font, e + Vector2(10.0, -10.0), "EARTH", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, HudStyle.TEXT)
 
-	# Moon orbit, Moon, sphere of influence
-	_circle(e, world.moon_orbit_radius * _zoom, Color(0.55, 0.65, 0.8, 0.28), 1.0)
+	# destination orbit, destination, sphere of influence
+	_circle(e, world.dest_orbit_radius * _zoom, Color(0.55, 0.65, 0.8, 0.28), 1.0)
 	var m: Vector2 = _p(world.mx, world.my)
-	var mr: float = world.moon_radius * _zoom
-	cv.draw_circle(m, maxf(mr, 3.5), Color(0.78, 0.80, 0.84))
-	_circle(m, world.moon_soi * _zoom, Color(0.8, 0.82, 0.9, 0.35), 1.0)
-	cv.draw_string(font, m + Vector2(10.0, -10.0), "MOON", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, HudStyle.TEXT)
+	var mr: float = world.dest_radius * _zoom
+	cv.draw_circle(m, maxf(mr, 3.5), world.dest_color)
+	_circle(m, world.dest_soi * _zoom, Color(0.8, 0.82, 0.9, 0.35), 1.0)
+	cv.draw_string(font, m + Vector2(10.0, -10.0), world.dest_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, HudStyle.TEXT)
 
 	# trail (flown path)
 	var tr: PackedFloat64Array = sim.trail
@@ -315,7 +356,7 @@ func _draw_canvas() -> void:
 		var cl: float = float(_pred.get("closest", -1.0))
 		if cl >= 0.0:
 			var cp: Vector2 = _p(float(_pred["closest_x"]), float(_pred["closest_y"]))
-			var cm: Vector2 = _p(float(_pred["moon_x"]), float(_pred["moon_y"]))
+			var cm: Vector2 = _p(float(_pred["dest_x"]), float(_pred["dest_y"]))
 			cv.draw_line(cp, cm, Color(1.0, 1.0, 1.0, 0.25), 1.0)
 			_circle(cm, maxf(mr, 4.0), Color(0.85, 0.87, 0.92, 0.7), 1.5)
 			cv.draw_circle(cp, 3.5, pcol)

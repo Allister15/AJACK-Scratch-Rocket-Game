@@ -1,6 +1,6 @@
 class_name FlightWorldView
 extends Node2D
-## Draws the sky, stars, Earth (atmosphere, land, launch pad) and Moon (terrain, landing zone) behind
+## Draws the sky, stars, Earth (atmosphere, land, launch pad) and destination (terrain, landing zone) behind
 ## the rocket. Everything is projected through FlightCamera in doubles, then drawn as screen-space
 ## polygons, so planets of any size render without float precision problems.
 ## Big bodies are drawn as an arc "band" limited to the part of the rim that is on screen.
@@ -17,12 +17,15 @@ var world: FlightWorld
 var _stars: PackedVector2Array = PackedVector2Array()
 var _star_a: PackedFloat32Array = PackedFloat32Array()
 var _clock: float = 0.0
+var _dest_disc: PlanetDisc   ## Mars and Venus; the Moon keeps its plain disc
 
 
 func setup(s: FlightSim, c: FlightCamera, w: FlightWorld) -> void:
 	sim = s
 	cam = c
 	world = w
+	if world.dest_id != &"moon":
+		_dest_disc = PlanetDisc.new(world, SUN_DIR.normalized())
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 424242
 	for i in range(190):
@@ -43,6 +46,13 @@ func _draw() -> void:
 	sky = sky * sky * (3.0 - 2.0 * sky)
 	var top_c: Color = SPACE.lerp(Color(0.06, 0.16, 0.44), sky)
 	var bot_c: Color = SPACE.lerp(Color(0.50, 0.73, 0.93), sky)
+	# the destination's own sky, tinted by its air
+	if world.dest_atmo_height > 0.0:
+		var dsky: float = clampf(1.0 - sim.dest_surface_dist / (world.dest_atmo_height * 1.3), 0.0, 1.0)
+		dsky = dsky * dsky * (3.0 - 2.0 * dsky) * 0.9
+		top_c = top_c.lerp(world.dest_color.darkened(0.55), dsky)
+		bot_c = bot_c.lerp(world.dest_atmo_color.darkened(0.15), dsky)
+		sky = maxf(sky, dsky)
 	draw_polygon(
 		PackedVector2Array([Vector2(0.0, 0.0), Vector2(vp.x, 0.0), Vector2(vp.x, vp.y), Vector2(0.0, vp.y)]),
 		PackedColorArray([top_c, top_c, bot_c, bot_c]))
@@ -56,7 +66,7 @@ func _draw() -> void:
 			var sz: float = 1.0 if _star_a[i] < 0.7 else 2.0
 			draw_rect(Rect2(p, Vector2(sz, sz)), Color(0.85, 0.92, 1.0, a))
 
-	_draw_moon()
+	_draw_dest()
 	_draw_earth()
 	if alt_e < 6000.0:
 		_draw_pad()
@@ -101,7 +111,7 @@ func _arc_count(half: float, rpx: float, spacing: float, lo: int, hi: int) -> in
 
 
 ## Filled disc of a body. Small discs use draw_circle; big ones use a band along the visible rim.
-func _draw_disc(cxs: float, cys: float, rpx: float, top: Color, bot: Color, moon_terrain: bool) -> void:
+func _draw_disc(cxs: float, cys: float, rpx: float, top: Color, bot: Color, terrain: bool) -> void:
 	var vp: Vector2 = cam.viewport_size
 	var diag: float = vp.length() * 0.55 + 40.0
 	var dx: float = vp.x * 0.5 - cxs
@@ -123,16 +133,16 @@ func _draw_disc(cxs: float, cys: float, rpx: float, top: Color, bot: Color, moon
 		return
 	var depth: float = minf(rpx, diag * 1.35)
 	var r_in: float = rpx - depth
-	var n: int = _arc_count(win.y, rpx, 14.0 if moon_terrain else 40.0, 16, 360)
+	var n: int = _arc_count(win.y, rpx, 14.0 if terrain else 40.0, 16, 360)
 	var pts := PackedVector2Array()
 	var cols := PackedColorArray()
 	var rim := PackedVector2Array()
 	for i in range(n + 1):
 		var phi: float = win.x - win.y + (2.0 * win.y) * float(i) / float(n)
 		var ro: float = rpx
-		if moon_terrain:
+		if terrain:
 			var theta_w: float = -phi - cam.rot
-			ro += (world.moon_surface_radius(theta_w, sim.t) - world.moon_radius) * cam.zoom
+			ro += (world.dest_surface_radius(theta_w, sim.t) - world.dest_radius) * cam.zoom
 		var p: Vector2 = Vector2(cxs + ro * cos(phi), cys + ro * sin(phi))
 		pts.append(p)
 		rim.append(p)
@@ -188,16 +198,25 @@ func _draw_earth() -> void:
 	if d - rpx - world.earth_atmo_height * cam.zoom > diag:
 		return
 
-	# atmosphere halo (gradient band out from the rim)
-	var atmo_px: float = world.earth_atmo_height * cam.zoom
+	_draw_halo(cxs, cys, rpx, world.earth_atmo_height, Color(0.42, 0.68, 1.0), Color(0.30, 0.55, 1.0))
+	_draw_disc(cxs, cys, rpx, Color(0.10, 0.34, 0.66), Color(0.03, 0.11, 0.27), false)
+	for arc in EARTH_LAND:
+		_draw_land(cxs, cys, rpx, float(arc[0]), float(arc[1]),
+			Color(0.24, 0.46, 0.24), Color(0.07, 0.19, 0.11))
+
+
+## Atmosphere halo (gradient band out from the rim).
+func _draw_halo(cxs: float, cys: float, rpx: float, height: float, near: Color, far: Color) -> void:
+	var diag: float = cam.viewport_size.length() * 0.55 + 40.0
+	var atmo_px: float = height * cam.zoom
 	var thick: float = minf(atmo_px, diag * 1.35)
 	var a_in: float = 0.5
 	var a_out: float = a_in * (1.0 - thick / maxf(atmo_px, 1.0))
-	var halo_in: Color = Color(0.42, 0.68, 1.0, a_in)
-	var halo_out: Color = Color(0.30, 0.55, 1.0, a_out)
+	var halo_in: Color = Color(near, a_in)
+	var halo_out: Color = Color(far, a_out)
 	if rpx <= _full_threshold():
-		draw_circle(Vector2(cxs, cys), rpx + thick, Color(0.35, 0.6, 1.0, 0.10))
-		draw_circle(Vector2(cxs, cys), rpx + thick * 0.45, Color(0.38, 0.64, 1.0, 0.16))
+		draw_circle(Vector2(cxs, cys), rpx + thick, Color(far, 0.10))
+		draw_circle(Vector2(cxs, cys), rpx + thick * 0.45, Color(near, 0.16))
 	else:
 		var win: Vector2 = _window(cxs, cys, rpx + thick)
 		if win.y >= 0.0:
@@ -214,25 +233,27 @@ func _draw_earth() -> void:
 				cols.append(halo_in)
 			draw_polygon(pts, cols)
 
-	_draw_disc(cxs, cys, rpx, Color(0.10, 0.34, 0.66), Color(0.03, 0.11, 0.27), false)
-	for arc in EARTH_LAND:
-		_draw_land(cxs, cys, rpx, float(arc[0]), float(arc[1]),
-			Color(0.24, 0.46, 0.24), Color(0.07, 0.19, 0.11))
 
-
-func _draw_moon() -> void:
+func _draw_dest() -> void:
 	world.set_time(sim.t)
 	var cxs: float = cam.sx(world.mx, world.my)
 	var cys: float = cam.sy(world.mx, world.my)
-	var rpx: float = world.moon_radius * cam.zoom
+	var rpx: float = world.dest_radius * cam.zoom
 	if rpx < 0.8:
 		# sub-pixel: still show where it is
 		var p: Vector2 = Vector2(cxs, cys)
 		var vp: Vector2 = cam.viewport_size
 		if p.x > -20.0 and p.y > -20.0 and p.x < vp.x + 20.0 and p.y < vp.y + 20.0:
-			draw_circle(p, 1.6, Color(0.8, 0.82, 0.86))
+			draw_circle(p, 1.6, world.dest_color)
 		return
-	_draw_disc(cxs, cys, rpx, Color(0.70, 0.71, 0.74), Color(0.17, 0.18, 0.22), true)
+	if world.dest_id == &"moon":
+		_draw_disc(cxs, cys, rpx, Color(0.70, 0.71, 0.74), Color(0.17, 0.18, 0.22), true)
+		return
+	if rpx < PlanetDisc.MAX_RADIUS_PX:
+		_dest_disc.draw(self, Vector2(cxs, cys), rpx, -(world.dest_rate * sim.t + cam.rot))
+		return
+	_draw_halo(cxs, cys, rpx, world.dest_atmo_height, world.dest_atmo_color, world.dest_atmo_color)
+	_draw_disc(cxs, cys, rpx, world.dest_color, world.dest_color.darkened(0.7), true)
 
 
 func _draw_pad() -> void:
@@ -280,19 +301,19 @@ func _pad(lx: float, ly: float) -> Vector2:
 
 
 func _draw_landing_zone() -> void:
-	# Only drawn when the Moon's rim is large on screen (the zone is invisible from far away).
-	var rpx: float = world.moon_radius * cam.zoom
+	# Only drawn when the destination's rim is large on screen (the zone is invisible from far away).
+	var rpx: float = world.dest_radius * cam.zoom
 	if rpx <= _full_threshold():
 		return
 	var t: float = sim.t
 	world.set_time(t)
-	var theta_c: float = world.moon_site_theta(t)
-	var half: float = FlightWorld.MOON_SITE_HALF_WIDTH_M / world.moon_radius
+	var theta_c: float = world.dest_site_theta(t)
+	var half: float = FlightWorld.SITE_HALF_WIDTH_M / world.dest_radius
 	var pts := PackedVector2Array()
 	var steps: int = 24
 	for i in range(steps + 1):
 		var th: float = theta_c - half + 2.0 * half * float(i) / float(steps)
-		var rs: float = world.moon_surface_radius(th, t)
+		var rs: float = world.dest_surface_radius(th, t)
 		pts.append(Vector2(cam.sx(world.mx + rs * cos(th), world.my + rs * sin(th)),
 			cam.sy(world.mx + rs * cos(th), world.my + rs * sin(th))))
 	draw_polyline(pts, Color(1.0, 0.72, 0.22, 0.85), 3.0, true)
@@ -300,7 +321,7 @@ func _draw_landing_zone() -> void:
 	var blink: float = 0.45 + 0.55 * absf(sin(_clock * 2.2))
 	for k in range(3):
 		var th2: float = theta_c + (float(k) - 1.0) * half
-		var rs2: float = world.moon_surface_radius(th2, t)
+		var rs2: float = world.dest_surface_radius(th2, t)
 		var bx: float = world.mx + rs2 * cos(th2)
 		var by: float = world.my + rs2 * sin(th2)
 		var tx: float = world.mx + (rs2 + 14.0) * cos(th2)

@@ -1,9 +1,10 @@
 class_name FlightOutcomePanel
 extends Control
-## Centre-screen result card: Moon landing success, vehicle lost, or "rocket not flight-ready".
+## Centre-screen result card: landing success, vehicle lost, or "rocket not flight-ready".
 
 signal continue_pressed
 signal restart_pressed
+signal next_pressed(destination: StringName)
 signal menu_pressed
 signal workshop_pressed
 
@@ -19,7 +20,7 @@ func hide_panel() -> void:
 		c.queue_free()
 
 
-func show_success(report: Dictionary, xp: int) -> void:
+func show_success(report: Dictionary, xp: int, next: StringName = &"") -> void:
 	var v: float = float(report.get("v_vert", 0.0))
 	var hz: float = float(report.get("v_horiz", 0.0))
 	var tilt: float = float(report.get("tilt_deg", 0.0))
@@ -30,7 +31,7 @@ func show_success(report: Dictionary, xp: int) -> void:
 		rating = "GOOD"
 	var site: float = float(report.get("site_dist", -1.0))
 	var site_txt: String = "outside the marked zone"
-	if site >= 0.0 and site <= FlightWorld.MOON_SITE_HALF_WIDTH_M:
+	if site >= 0.0 and site <= FlightWorld.SITE_HALF_WIDTH_M:
 		site_txt = "inside the landing zone"
 	elif site >= 0.0:
 		site_txt = "%s from the landing zone" % FlightFormat.dist(site)
@@ -47,17 +48,25 @@ func show_success(report: Dictionary, xp: int) -> void:
 	var notes: Array[String] = []
 	if xp > 0:
 		notes.append("+%d XP added to your pilot record" % xp)
-	_present("MOON LANDING SUCCESS", HudStyle.GREEN, "MISSION COMPLETE  ·  LUNAR LANDING", stats, notes, [
+	var buttons: Array = [
 		["CONTINUE EXPLORING", HudStyle.CYAN, func(): continue_pressed.emit()],
-		["NEW MISSION", HudStyle.GREEN, func(): restart_pressed.emit()],
+		["FLY AGAIN", HudStyle.GREEN, func(): restart_pressed.emit()],
 		["MAIN MENU", HudStyle.MUTED, func(): menu_pressed.emit()],
-	])
+	]
+	if next != &"":
+		var next_name: String = String(next).to_upper()
+		notes.append("%s is open. It is further away, so plan your fuel." % next_name.capitalize())
+		buttons.insert(0, ["NEXT: %s" % next_name, HudStyle.GREEN, func(): next_pressed.emit(next)])
+	var place: String = String(report.get("body", "")).to_upper()
+	_present("%s LANDING SUCCESS" % place, HudStyle.GREEN, "MISSION COMPLETE", stats, notes, buttons)
 
 
 func show_crash(report: Dictionary) -> void:
 	var notes: Array[String] = []
 	for r in report.get("reasons", []):
 		notes.append(String(r))
+	if not bool(report.get("chute", false)) and float(report.get("v_vert", 0.0)) > FlightSim.LAND_MAX_VERT:
+		notes.append("Tip: slow below %.0f m/s, then press P to open the parachute." % FlightSim.CHUTE_MAX_SPEED)
 	var body: String = String(report.get("body", "")).to_upper()
 	var stats: Array = [
 		["Location", body],

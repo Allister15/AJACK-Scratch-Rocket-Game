@@ -7,6 +7,7 @@ extends Control
 
 signal stage_requested
 signal engine_toggle_requested
+signal chute_requested
 signal throttle_requested(value: float)
 signal menu_requested
 
@@ -16,6 +17,7 @@ const CONTROL_HINTS := [
 	["SPACE", "Engine", [&"fl_engine_toggle"]],
 	["A / D", "Pitch", [&"fl_pitch_left", &"fl_pitch_right"]],
 	["X", "Stage", [&"fl_stage"]],
+	["P", "Parachute", [&"fl_chute"]],
 	["M", "Map", [&"fl_map"]],
 	[", / .", "Time warp", [&"fl_warp_down", &"fl_warp_up"]],
 	["V", "Camera", [&"fl_camera"]],
@@ -36,7 +38,10 @@ var _status_label: Label
 var _engine_state: Label
 var _engine_btn: Button
 var _stage_btn: Button
+var _chute_btn: Button
 var _hint: Label
+var _course: Dictionary = {}        ## latest TrajectoryPredictor result while heading out
+var _course_timer: float = 0.0
 var _warp_label: Label
 var _cam_label: Label
 var _chip_on: StyleBoxFlat
@@ -163,7 +168,7 @@ func _build_top_bar() -> void:
 	names.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	names.add_theme_constant_override("separation", 0)
 	names.add_child(HudStyle.label(spec.vehicle_name, 16, HudStyle.TEXT))
-	names.add_child(HudStyle.label("MISSION  ·  LUNAR LANDING", 11, HudStyle.MUTED))
+	names.add_child(HudStyle.label("MISSION  ·  %s LANDING" % sim.world.dest_adjective(), 11, HudStyle.MUTED))
 	left.add_child(names)
 
 	# centre: status + MET
@@ -301,6 +306,10 @@ func _build_right_column() -> void:
 	_stage_btn.pressed.connect(func(): stage_requested.emit())
 	btns.add_child(_stage_btn)
 	v.add_child(btns)
+	_chute_btn = Button.new()
+	HudStyle.style_button(_chute_btn, HudStyle.CYAN)
+	_chute_btn.pressed.connect(func(): chute_requested.emit())
+	v.add_child(_chute_btn)
 
 
 func _build_bottom() -> void:
@@ -347,9 +356,10 @@ func _build_bottom() -> void:
 
 # ------------------------------------------------------------------ update
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if sim == null:
 		return
+	_update_course(delta)
 	_update_top()
 	_update_telemetry()
 	_update_systems()
@@ -380,7 +390,7 @@ func _update_top() -> void:
 		FlightSim.State.CRASHED:
 			col = HudStyle.RED
 		_:
-			if status == "DESCENT" or status == "SUBORBITAL" or status == "LUNAR DESCENT":
+			if status.ends_with("DESCENT") or status == "SUBORBITAL":
 				col = HudStyle.AMBER
 	_txt(_status_label, status, col)
 	if col != _last_status_col:
@@ -391,10 +401,10 @@ func _update_top() -> void:
 	_txt(_vals["top_alt"], FlightFormat.dist(sim.alt))
 	_txt(_vals["top_vel"], FlightFormat.speed(sim.speed))
 	var env: String = "SPACE"
-	if sim.ref_body == &"moon":
-		env = "LUNAR SPACE"
-	elif sim.air_rho > 0.0:
+	if sim.air_rho > 0.0:
 		env = "ATMOSPHERE"
+	elif sim.ref_body != &"earth":
+		env = "%s SPACE" % sim.world.dest_adjective()
 	_txt(_vals["top_env"], env, HudStyle.AMBER if env == "ATMOSPHERE" else HudStyle.CYAN)
 
 
@@ -472,6 +482,10 @@ func _update_systems() -> void:
 	if _stage_btn.text != stage_text:
 		_stage_btn.text = stage_text
 	_stage_btn.disabled = not sim.can_stage()
+	var chute_text: String = "RELEASE PARACHUTE  [P]" if sim.chute_open else "PARACHUTE  [P]"
+	if _chute_btn.text != chute_text:
+		_chute_btn.text = chute_text
+	_chute_btn.disabled = not sim.chute_open and sim.chute_blocked_reason() != ""
 
 
 func _update_bottom() -> void:
@@ -488,7 +502,47 @@ func _update_bottom() -> void:
 	_txt(_warp_label, "TIME WARP  x%d" % w, HudStyle.AMBER if w > 1 else HudStyle.MUTED)
 	var hint: String = ""
 	if sim.state == FlightSim.State.PAD and not sim.throttle_on:
-		hint = "SPACE  ignite engine     ·     W / S  set throttle     ·     X  stage after liftoff"
+		hint = "Destination: %s   [T] change     ·     SPACE  ignite engine     ·     X  stage after liftoff" % sim.world.dest_name
 	elif sim.state == FlightSim.State.PAD and sim.throttle_on:
 		hint = "Throttle up until thrust exceeds gravity to lift off"
+	elif sim.state == FlightSim.State.FLYING:
+		hint = _flight_hint()
 	_txt(_hint, hint)
+
+
+func _outbound() -> bool:
+	return sim.state == FlightSim.State.FLYING and sim.ref_body == &"earth" \
+		and not sim.mission_complete and sim.alt > sim.world.earth_atmo_height
+
+
+func _update_course(delta: float) -> void:
+	if not _outbound():
+		_course = {}
+		return
+	_course_timer -= delta
+	if _course_timer <= 0.0:
+		_course_timer = 0.5
+		_course = TrajectoryPredictor.predict(sim)
+
+
+## One line telling the player what matters right now.
+func _flight_hint() -> String:
+	if sim.chute_open:
+		return ""
+	var dest: String = sim.world.dest_name
+	if sim.should_brake():
+		return "BRAKE NOW: point the nose at the amber marker and burn"
+	if sim.v_vert < 0.0 and sim.alt < FlightSim.CHUTE_MAX_ALT:
+		var why: String = sim.chute_blocked_reason()
+		return "P  open parachute" if why == "" else "Parachute: %s" % why
+	if _outbound():
+		if String(_course.get("impact", "")) == dest:
+			if sim.throttle_on:
+				return "ON COURSE FOR %s: press SPACE to cut the engine" % dest
+			return "ON COURSE FOR %s     ·     press the  .  key to speed up time" % dest
+		if sim.out_of_fuel():
+			return "Out of fuel and off course     ·     R  restart"
+		return "Keep the nose on the blue diamond and burn until you are on course for %s" % dest
+	if sim.ref_body == &"earth" and sim.throttle_on and not sim.mission_complete:
+		return "Keep the nose on the blue diamond"
+	return ""

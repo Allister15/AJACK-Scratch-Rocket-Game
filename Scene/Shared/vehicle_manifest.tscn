@@ -1,0 +1,109 @@
+[gd_scene format=3]
+
+[ext_resource type="Theme" path="res://Assets/UI/theme.tres" id="1_2bjb8"]
+[ext_resource type="Script" path="res://Script/Core/vehicle_manifest.gd" id="2_duhyx"]
+[ext_resource type="FontFile" path="res://Assets/UI/Fonts/BarlowCondensed-SemiBold.ttf" id="3_3yr03"]
+
+[sub_resource type="FontVariation" id="FontVariation_npcra"]
+base_font = ExtResource("3_3yr03")
+spacing_glyph = 2
+
+[node name="VehicleManifest" type="PanelContainer" unique_id=1410373916]
+custom_minimum_size = Vector2(300, 0)
+mouse_filter = 2
+theme = ExtResource("1_2bjb8")
+theme_type_variation = &"Glass"
+script = ExtResource("2_duhyx")
+
+[node name="VBox" type="VBoxContainer" parent="." unique_id=1826333193]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 10
+
+[node name="Heading" type="Label" parent="VBox" unique_id=864517220]
+layout_mode = 2
+theme_override_fonts/font = SubResource("FontVariation_npcra")
+theme_override_font_sizes/font_size = 22
+theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+text = "CURRENT VEHICLE"
+vertical_alignment = 1
+
+[node name="NoseRow" type="HBoxContainer" parent="VBox" unique_id=743141442]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Key" type="Label" parent="VBox/NoseRow" unique_id=11566852]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
+text = "Nose"
+vertical_alignment = 1
+
+[node name="NoseValue" type="Label" parent="VBox/NoseRow" unique_id=301951654]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+text = "Not fitted"
+vertical_alignment = 1
+
+[node name="BodyRow" type="HBoxContainer" parent="VBox" unique_id=704819944]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Key" type="Label" parent="VBox/BodyRow" unique_id=1187562377]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
+text = "Body"
+vertical_alignment = 1
+
+[node name="BodyValue" type="Label" parent="VBox/BodyRow" unique_id=520510075]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+text = "Not fitted"
+vertical_alignment = 1
+
+[node name="FinsRow" type="HBoxContainer" parent="VBox" unique_id=216173200]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Key" type="Label" parent="VBox/FinsRow" unique_id=1141569367]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
+text = "Fins"
+vertical_alignment = 1
+
+[node name="FinsValue" type="Label" parent="VBox/FinsRow" unique_id=1068019477]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+text = "Not fitted"
+vertical_alignment = 1
+
+[node name="EngineRow" type="HBoxContainer" parent="VBox" unique_id=893071190]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Key" type="Label" parent="VBox/EngineRow" unique_id=380917137]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
+text = "Engine"
+vertical_alignment = 1
+
+[node name="EngineValue" type="Label" parent="VBox/EngineRow" unique_id=611249546]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+text = "Not fitted"
+vertical_alignment = 1

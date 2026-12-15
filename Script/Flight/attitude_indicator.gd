@@ -2,6 +2,7 @@ class_name AttitudeIndicator
 extends Control
 ## Compact attitude dial. Top = local "up" (away from the nearest body), the horizon line is level.
 ## The white rocket shows where the nose points; the green marker is the velocity direction (prograde).
+## The blue diamond is where to steer for the destination.
 
 var sim: FlightSim
 
@@ -45,6 +46,11 @@ func _draw() -> void:
 		draw_arc(rp, 7.0, 0.0, TAU, 20, HudStyle.AMBER, 1.5, true)
 		draw_line(rp + Vector2(-4.0, -4.0), rp + Vector2(4.0, 4.0), HudStyle.AMBER, 1.5)
 		draw_line(rp + Vector2(-4.0, 4.0), rp + Vector2(4.0, -4.0), HudStyle.AMBER, 1.5)
+	# destination
+	if sim.ref_body == &"earth":
+		var ap: Vector2 = c + Vector2(sin(sim.aim_rad), -cos(sim.aim_rad)) * rad
+		draw_colored_polygon(PackedVector2Array([
+			ap + Vector2(0.0, -8.0), ap + Vector2(8.0, 0.0), ap + Vector2(0.0, 8.0), ap + Vector2(-8.0, 0.0)]), HudStyle.CYAN)
 	# rocket (nose direction = tilt)
 	draw_set_transform(c, sim.tilt_rad, Vector2.ONE)
 	var body := PackedVector2Array([

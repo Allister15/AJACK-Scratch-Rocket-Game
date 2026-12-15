@@ -9,8 +9,7 @@ const BADGES_SCENE := "res://Scene/Badges/badges.tscn"
 @onready var name_label: Label = %NameLabel
 @onready var xp_bar: ProgressBar = %XPBar
 @onready var rocket_view: RocketView = %RocketView
-@onready var robot: Control = %Robot
-@onready var robot_bubble: Label = %RobotBubble
+@onready var status_label: Label = %StatusLabel
 @onready var fly_button: Button = %FlyButton
 @onready var quit_dialog: ConfirmationDialog = %QuitDialog
 
@@ -25,7 +24,8 @@ func _ready() -> void:
 	_update_xp(GameState.xp, GameState.xp_needed())
 	GameState.xp_changed.connect(_update_xp)
 	rocket_view.show_blueprint(GameState.blueprint)
-	robot_bubble.hide()
+	%Manifest.show_blueprint(GameState.blueprint)
+	%LevelLabel.text = "Level %d" % GameState.level
 
 	_wire(fly_button, _on_fly)
 	_wire(%BuildButton, func(): SceneRouter.go_to(WORKSHOP_SCENE))
@@ -42,8 +42,8 @@ func _ready() -> void:
 # ---------- buttons ----------
 func _on_fly() -> void:
 	if not GameState.blueprint.is_complete():
-		_say("Build a rocket first! Tap BUILD!")
-		_shake(fly_button)
+		_say("Your rocket is missing parts. Finish it in the Workshop.")
+		_flash(fly_button)
 		return
 	SceneRouter.go_to(FLIGHT_SCENE)
 
@@ -51,26 +51,24 @@ func _go_or_soon(path: String) -> void:
 	if ResourceLoader.exists(path):
 		SceneRouter.go_to(path)
 	else:
-		_say("Coming soon!")
+		_say("This area is not open yet.")
 
 func _wire(btn: Button, action: Callable) -> void:
 	btn.pressed.connect(action)
 	btn.pivot_offset = btn.size / 2
 	btn.resized.connect(func(): btn.pivot_offset = btn.size / 2)
-	btn.mouse_entered.connect(_scale_to.bind(btn, 1.06))
+	btn.mouse_entered.connect(_scale_to.bind(btn, 1.015))
 	btn.mouse_exited.connect(_scale_to.bind(btn, 1.0))
-	btn.button_down.connect(_scale_to.bind(btn, 0.95))
-	btn.button_up.connect(_scale_to.bind(btn, 1.06))
+	btn.button_down.connect(_scale_to.bind(btn, 0.985))
+	btn.button_up.connect(_scale_to.bind(btn, 1.015))
 
 func _scale_to(btn: Control, s: float) -> void:
-	create_tween().tween_property(btn, "scale", Vector2.ONE * s, 0.1) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	create_tween().tween_property(btn, "scale", Vector2.ONE * s, 0.12) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
-func _shake(node: Control) -> void:
-	var t := create_tween()  # rotation, because containers own position
-	t.tween_property(node, "rotation_degrees", -3.0, 0.06)
-	t.tween_property(node, "rotation_degrees", 3.0, 0.06)
-	t.tween_property(node, "rotation_degrees", 0.0, 0.06)
+func _flash(node: Control) -> void:
+	node.modulate = Color(1.0, 0.45, 0.4)
+	create_tween().tween_property(node, "modulate", Color.WHITE, 0.45)
 
 # ---------- feedback ----------
 func _update_xp(xp: int, needed: int) -> void:
@@ -78,33 +76,24 @@ func _update_xp(xp: int, needed: int) -> void:
 	create_tween().tween_property(xp_bar, "value", xp, 0.4)
 
 func _say(text: String) -> void:
-	robot_bubble.text = text
-	robot_bubble.show()
+	status_label.text = text
+	status_label.modulate.a = 1.0
 	if _say_tween and _say_tween.is_valid():
 		_say_tween.kill()
 	_say_tween = create_tween()
 	_say_tween.tween_interval(3.0)
-	_say_tween.tween_callback(robot_bubble.hide)
+	_say_tween.tween_property(status_label, "modulate:a", 0.0, 0.4)
 
 func _intro() -> void:
 	var i := 0
 	for b: Control in %ButtonColumn.get_children():
 		b.modulate.a = 0.0
-		b.scale = Vector2.ONE * 0.85
-		var t := create_tween().set_parallel()
-		t.tween_property(b, "modulate:a", 1.0, 0.3).set_delay(0.08 * i)
-		t.tween_property(b, "scale", Vector2.ONE, 0.3).set_delay(0.08 * i) \
-			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		create_tween().tween_property(b, "modulate:a", 1.0, 0.35).set_delay(0.06 * i)
 		i += 1
 
+## Slow drift, as if the rocket is coasting in orbit.
 func _idle_loops() -> void:
-	var bob := create_tween().set_loops()
-	bob.tween_property(robot, "position:y", -12.0, 1.2).as_relative() \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	bob.tween_property(robot, "position:y", 12.0, 1.2).as_relative() \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	var rocket_bob := create_tween().set_loops()
-	rocket_bob.tween_property(rocket_view, "position:y", -6.0, 1.8).as_relative() \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	rocket_bob.tween_property(rocket_view, "position:y", 6.0, 1.8).as_relative() \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	var drift := create_tween().set_loops()
+	for dir: float in [-1.0, 1.0]:
+		drift.tween_property(rocket_view, "position:y", 10.0 * dir, 4.5).as_relative() \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)

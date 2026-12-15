@@ -11,6 +11,7 @@ const ALT_KEYS: Array[float] = [0.0, 150.0, 1500.0, 12000.0, 40000.0, 120000.0, 
 const ZOOM_KEYS: Array[float] = [26.0, 16.0, 3.0, 0.45, 0.09, 0.02, 0.0035, 0.0008, 0.00009]
 const MODE_MULT := {Mode.AUTO: 1.0, Mode.CLOSE: 1.9, Mode.WIDE: 0.45}
 const ROCKET_MIN_PX: float = 64.0
+const APPROACH_PX: float = 260.0      ## screen distance from rocket to surface while approaching
 
 var zoom: float = 26.0
 var rot: float = 0.0                  ## world->screen rotation (rad) that keeps local up pointing up
@@ -66,6 +67,10 @@ func update(sim: FlightSim, dt: float, vp: Vector2) -> void:
 	focus_x = sim.x
 	focus_y = sim.y
 	var target_log: float = log(target_zoom_for(sim.alt))
+	if sim.ref_body != &"earth":
+		# approaching a destination: pull back far enough to see it, easing off before landing
+		var wide: float = log(APPROACH_PX / maxf(sim.alt, 1.0) * user_mult)
+		target_log = lerpf(target_log, minf(target_log, wide), smoothstep(8000.0, 50000.0, sim.alt))
 	var target_rot: float = PI * 0.5 - atan2(sim.ref_uy, sim.ref_ux)
 	if not _initialised:
 		_log_zoom = target_log

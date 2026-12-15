@@ -1,127 +1,129 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene format=3]
 
-[ext_resource type="Theme" path="res://Assets/UI/theme.tres" id="1_84vnd"]
-[ext_resource type="Script" path="res://Script/Workshop/step_tracker.gd" id="2_cr5xy"]
+[ext_resource type="Theme" path="res://Assets/UI/theme.tres" id="1_qqqq6"]
+[ext_resource type="Script" path="res://Script/Workshop/step_tracker.gd" id="2_g0x2d"]
+[ext_resource type="FontFile" path="res://Assets/UI/Fonts/BarlowCondensed-SemiBold.ttf" id="3_x8foo"]
 
-[node name="StepTracker" type="PanelContainer"]
-theme = ExtResource("1_84vnd")
-theme_type_variation = &"Glass"
-script = ExtResource("2_cr5xy")
+[sub_resource type="FontVariation" id="FontVariation_npcra"]
+base_font = ExtResource("3_x8foo")
+spacing_glyph = 2
 
-[node name="VBox" type="VBoxContainer" parent="."]
+[node name="StepTracker" type="PanelContainer" unique_id=1151455938]
+theme = ExtResource("1_qqqq6")
+theme_type_variation = &"Bare"
+script = ExtResource("2_g0x2d")
+
+[node name="VBox" type="VBoxContainer" parent="." unique_id=1738840384]
 layout_mode = 2
 theme_override_constants/separation = 6
+alignment = 1
 
-[node name="StepTitle" type="Label" parent="VBox"]
+[node name="StepTitle" type="Label" parent="VBox" unique_id=944453695]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_font_sizes/font_size = 36
-theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_colors/font_outline_color = Color(0.109804, 0.164706, 0.333333, 1)
-theme_override_constants/outline_size = 7
-text = "STEP 1: NOSE CONE"
+theme_override_fonts/font = SubResource("FontVariation_npcra")
+theme_override_font_sizes/font_size = 22
+theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+text = "STEP 1 OF 4: NOSE CONE"
 horizontal_alignment = 1
+vertical_alignment = 1
 
-[node name="DotsArea" type="Control" parent="VBox"]
-custom_minimum_size = Vector2(370, 60)
+[node name="DotsArea" type="Control" parent="VBox" unique_id=779547743]
+custom_minimum_size = Vector2(440, 36)
 layout_mode = 2
 
-[node name="Line" type="ColorRect" parent="VBox/DotsArea"]
+[node name="Line" type="ColorRect" parent="VBox/DotsArea" unique_id=1918917502]
 layout_mode = 0
 anchor_left = 0.125
 anchor_right = 0.875
-offset_top = 9.0
-offset_bottom = 14.0
+offset_top = 5.0
+offset_bottom = 7.0
 mouse_filter = 2
-color = Color(0.08, 0.16, 0.38, 1)
+color = Color(0.6, 0.67, 0.76, 0.35)
 
-[node name="Row" type="HBoxContainer" parent="VBox/DotsArea"]
+[node name="Row" type="HBoxContainer" parent="VBox/DotsArea" unique_id=1353665239]
 layout_mode = 0
 anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
 theme_override_constants/separation = 0
 
-[node name="NoseCol" type="VBoxContainer" parent="VBox/DotsArea/Row"]
+[node name="NoseCol" type="VBoxContainer" parent="VBox/DotsArea/Row" unique_id=1789106363]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="NoseDot" type="Panel" parent="VBox/DotsArea/Row/NoseCol"]
+[node name="NoseDot" type="Panel" parent="VBox/DotsArea/Row/NoseCol" unique_id=1341741908]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(24, 24)
+custom_minimum_size = Vector2(12, 12)
 layout_mode = 2
 size_flags_horizontal = 4
 theme_type_variation = &"Dot"
 
-[node name="NoseLabel" type="Label" parent="VBox/DotsArea/Row/NoseCol"]
+[node name="NoseLabel" type="Label" parent="VBox/DotsArea/Row/NoseCol" unique_id=1540201478]
 layout_mode = 2
-theme_override_font_sizes/font_size = 22
-theme_override_colors/font_color = Color(0.85, 0.93, 1, 1)
-theme_override_colors/font_outline_color = Color(0.109804, 0.164706, 0.333333, 1)
-theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
 text = "Nose"
 horizontal_alignment = 1
+vertical_alignment = 1
 
-[node name="BodyCol" type="VBoxContainer" parent="VBox/DotsArea/Row"]
+[node name="BodyCol" type="VBoxContainer" parent="VBox/DotsArea/Row" unique_id=679520654]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="BodyDot" type="Panel" parent="VBox/DotsArea/Row/BodyCol"]
+[node name="BodyDot" type="Panel" parent="VBox/DotsArea/Row/BodyCol" unique_id=834911411]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(24, 24)
+custom_minimum_size = Vector2(12, 12)
 layout_mode = 2
 size_flags_horizontal = 4
 theme_type_variation = &"Dot"
 
-[node name="BodyLabel" type="Label" parent="VBox/DotsArea/Row/BodyCol"]
+[node name="BodyLabel" type="Label" parent="VBox/DotsArea/Row/BodyCol" unique_id=1782255046]
 layout_mode = 2
-theme_override_font_sizes/font_size = 22
-theme_override_colors/font_color = Color(0.85, 0.93, 1, 1)
-theme_override_colors/font_outline_color = Color(0.109804, 0.164706, 0.333333, 1)
-theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
 text = "Body"
 horizontal_alignment = 1
+vertical_alignment = 1
 
-[node name="FinsCol" type="VBoxContainer" parent="VBox/DotsArea/Row"]
+[node name="FinsCol" type="VBoxContainer" parent="VBox/DotsArea/Row" unique_id=385046754]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="FinsDot" type="Panel" parent="VBox/DotsArea/Row/FinsCol"]
+[node name="FinsDot" type="Panel" parent="VBox/DotsArea/Row/FinsCol" unique_id=172197904]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(24, 24)
+custom_minimum_size = Vector2(12, 12)
 layout_mode = 2
 size_flags_horizontal = 4
 theme_type_variation = &"Dot"
 
-[node name="FinsLabel" type="Label" parent="VBox/DotsArea/Row/FinsCol"]
+[node name="FinsLabel" type="Label" parent="VBox/DotsArea/Row/FinsCol" unique_id=1338027134]
 layout_mode = 2
-theme_override_font_sizes/font_size = 22
-theme_override_colors/font_color = Color(0.85, 0.93, 1, 1)
-theme_override_colors/font_outline_color = Color(0.109804, 0.164706, 0.333333, 1)
-theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
 text = "Fins"
 horizontal_alignment = 1
+vertical_alignment = 1
 
-[node name="EngineCol" type="VBoxContainer" parent="VBox/DotsArea/Row"]
+[node name="EngineCol" type="VBoxContainer" parent="VBox/DotsArea/Row" unique_id=144848520]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="EngineDot" type="Panel" parent="VBox/DotsArea/Row/EngineCol"]
+[node name="EngineDot" type="Panel" parent="VBox/DotsArea/Row/EngineCol" unique_id=1940308452]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(24, 24)
+custom_minimum_size = Vector2(12, 12)
 layout_mode = 2
 size_flags_horizontal = 4
 theme_type_variation = &"Dot"
 
-[node name="EngineLabel" type="Label" parent="VBox/DotsArea/Row/EngineCol"]
+[node name="EngineLabel" type="Label" parent="VBox/DotsArea/Row/EngineCol" unique_id=1142807183]
 layout_mode = 2
-theme_override_font_sizes/font_size = 22
-theme_override_colors/font_color = Color(0.85, 0.93, 1, 1)
-theme_override_colors/font_outline_color = Color(0.109804, 0.164706, 0.333333, 1)
-theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
 text = "Engine"
 horizontal_alignment = 1
+vertical_alignment = 1

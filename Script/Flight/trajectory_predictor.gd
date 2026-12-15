@@ -1,14 +1,14 @@
 class_name TrajectoryPredictor
 extends RefCounted
 ## Coasting-path prediction for the map. Integrates the vehicle's real state forward with the same
-## gravity (Earth + Moon on its orbit) and drag model the simulation uses, with the engine off.
+## gravity (Earth + destination on its orbit) and drag model the simulation uses, with the engine off.
 ## Nothing is drawn from assumptions: if the vehicle is not in flight there is no prediction.
 
 const MAX_STEPS: int = 2600
 const MAX_POINTS: int = 1300
-const MAX_HORIZON: float = 6.0e5
-## "Closest approach" is only reported when it is within this many metres of the Moon's surface.
-const REPORT_RANGE: float = 9.0e6
+const MAX_HORIZON: float = 3.0e4
+## "Closest approach" is only reported when it is within this many metres of the destination's surface.
+const REPORT_RANGE: float = 1.5e6
 
 static var _ax: float = 0.0
 static var _ay: float = 0.0
@@ -17,19 +17,15 @@ static var _ay: float = 0.0
 static func _accel(w: FlightWorld, px: float, py: float, pvx: float, pvy: float, t: float) -> void:
 	w.set_time(t)
 	w.compute_gravity(px, py)
-	_ax = w.gx
-	_ay = w.gy
-	var rho: float = w.air_density(sqrt(px * px + py * py) - w.earth_radius)
-	if rho > 0.0:
-		var k: float = FlightSim.DRAG_K * rho / w.earth_rho0 * sqrt(pvx * pvx + pvy * pvy)
-		_ax -= k * pvx
-		_ay -= k * pvy
+	w.compute_drag(px, py, pvx, pvy, FlightSim.DRAG_K)
+	_ax = w.gx + w.drag_x
+	_ay = w.gy + w.drag_y
 
 
 static func predict(sim: FlightSim) -> Dictionary:
 	var out: Dictionary = {
 		"valid": false, "pts": PackedFloat64Array(), "impact": "", "closest": -1.0, "closest_in": 0.0,
-		"closest_x": 0.0, "closest_y": 0.0, "moon_x": 0.0, "moon_y": 0.0, "horizon": 0.0,
+		"closest_x": 0.0, "closest_y": 0.0, "dest_x": 0.0, "dest_y": 0.0, "horizon": 0.0,
 	}
 	if sim == null or sim.state != FlightSim.State.FLYING:
 		return out
@@ -42,8 +38,8 @@ static func predict(sim: FlightSim) -> Dictionary:
 
 	var horizon: float = MAX_HORIZON
 	if sim.orbit_bound and sim.orbit_period > 0.0:
-		var closed_near_earth: bool = sim.ref_body == &"earth" and sim.apo_alt + w.earth_radius < w.moon_orbit_radius * 0.4
-		if closed_near_earth or sim.ref_body == &"moon":
+		var closed_near_earth: bool = sim.ref_body == &"earth" and sim.apo_alt + w.earth_radius < w.dest_orbit_radius * 0.4
+		if closed_near_earth or sim.ref_body == w.dest_id:
 			horizon = minf(horizon, sim.orbit_period * 1.02)
 	horizon = clampf(horizon, 600.0, MAX_HORIZON)
 	out["horizon"] = horizon
@@ -60,18 +56,18 @@ static func predict(sim: FlightSim) -> Dictionary:
 		var dx: float = x - w.mx
 		var dy: float = y - w.my
 		var dm: float = sqrt(dx * dx + dy * dy)
-		if dm - w.moon_radius < best:
-			best = dm - w.moon_radius
+		if dm - w.dest_radius < best:
+			best = dm - w.dest_radius
 			out["closest"] = best
 			out["closest_in"] = elapsed
 			out["closest_x"] = x
 			out["closest_y"] = y
-			out["moon_x"] = w.mx
-			out["moon_y"] = w.my
-		var tau: float = minf(sqrt(re * re * re / w.earth_gm), sqrt(dm * dm * dm / w.moon_gm))
+			out["dest_x"] = w.mx
+			out["dest_y"] = w.my
+		var tau: float = minf(sqrt(re * re * re / w.earth_gm), sqrt(dm * dm * dm / w.dest_gm))
 		var h: float = clampf(0.015 * tau, 0.5, 900.0)
 		var spd: float = sqrt(vx * vx + vy * vy)
-		var alt_min: float = minf(re - w.earth_radius, dm - w.moon_radius)
+		var alt_min: float = minf(re - w.earth_radius, dm - w.dest_radius)
 		h = minf(h, maxf(0.5, alt_min / (spd + 20.0) * 0.25))
 		h = minf(h, horizon - elapsed)
 		if h <= 0.0:
@@ -95,8 +91,8 @@ static func predict(sim: FlightSim) -> Dictionary:
 		w.set_time(t)
 		var ddx: float = x - w.mx
 		var ddy: float = y - w.my
-		if sqrt(ddx * ddx + ddy * ddy) <= w.moon_surface_radius(atan2(ddy, ddx), t):
-			out["impact"] = "MOON"
+		if sqrt(ddx * ddx + ddy * ddy) <= w.dest_surface_radius(atan2(ddy, ddx), t):
+			out["impact"] = w.dest_name
 			break
 	w.set_time(sim.t)
 
