@@ -1,0 +1,361 @@
+extends Node2D
+## Scratch Rocket flight scene. Orchestrates: blueprint validation + spawning, simulation, camera,
+## world rendering, HUD, map (M), staging effects and mission outcome.
+## Layers: world (Node2D tree) < map (CanvasLayer 5) < HUD (10) < outcome card (20).
+
+const MENU_SCENE := "res://Scene/MainMenu/main_menu.tscn"
+const WORKSHOP_SCENE := "res://Scene/Workshop/workshop.tscn"
+const FLIGHT_SCENE := "res://Scene/Flight/flight.tscn"
+const SFX_DIR := "res://Assets/Audio/SFX/Rocket Audio/"
+const XP_REWARD: int = 150
+const Level := NotificationFeed.Level
+const THROTTLE_RATE: float = 0.6   ## same rate as the original demo (per second)
+
+var world: FlightWorld
+var spec: RocketSpec
+var sim: FlightSim
+var cam: FlightCamera = FlightCamera.new()
+
+var world_view: FlightWorldView
+var rocket: RocketVisual
+var debris_layer: Node2D
+var hud: FlightHud
+var map: MapView
+var outcome: FlightOutcomePanel
+
+var _engine_audio: AudioStreamPlayer
+var _boom_audio: AudioStreamPlayer
+var _ignite_audio: AudioStreamPlayer
+var _xp_awarded: bool = false
+
+
+func _ready() -> void:
+	FlightInput.ensure_actions()
+
+	var outcome_layer := CanvasLayer.new()
+	outcome_layer.layer = 20
+	add_child(outcome_layer)
+	outcome = FlightOutcomePanel.new()
+	outcome_layer.add_child(outcome)
+	outcome.restart_pressed.connect(_restart)
+	outcome.menu_pressed.connect(_go_menu)
+	outcome.workshop_pressed.connect(func(): SceneRouter.go_to(WORKSHOP_SCENE))
+	outcome.continue_pressed.connect(outcome.hide_panel)
+
+	# --- blueprint -> spec (validation first; invalid rockets never reach the simulation) ---
+	var errors: Array[String] = RocketAssembler.validate(GameState.blueprint)
+	if not errors.is_empty():
+		var bg_layer := CanvasLayer.new()
+		bg_layer.layer = 0
+		add_child(bg_layer)
+		var bg := ColorRect.new()
+		bg.color = Color(0.02, 0.03, 0.055)
+		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		bg_layer.add_child(bg)
+		outcome.show_invalid(errors)
+		set_process(false)
+		set_process_unhandled_input(false)
+		return
+
+	world = FlightWorld.new()
+	spec = RocketAssembler.build_spec(GameState.blueprint)
+	sim = FlightSim.new()
+	sim.setup(world, spec)
+	sim.flight_event.connect(_on_flight_event)
+
+	world_view = FlightWorldView.new()
+	world_view.name = "WorldView"
+	add_child(world_view)
+	world_view.setup(sim, cam, world)
+
+	debris_layer = Node2D.new()
+	debris_layer.name = "Debris"
+	add_child(debris_layer)
+
+	rocket = RocketAssembler.build_visual(GameState.blueprint, spec)
+	add_child(rocket)
+
+	var map_layer := CanvasLayer.new()
+	map_layer.layer = 5
+	add_child(map_layer)
+	map = MapView.new()
+	map_layer.add_child(map)
+	map.setup(sim)
+
+	var hud_layer := CanvasLayer.new()
+	hud_layer.layer = 10
+	add_child(hud_layer)
+	hud = FlightHud.new()
+	hud_layer.add_child(hud)
+	hud.bind(sim, spec, cam)
+	hud.stage_requested.connect(func(): sim.do_stage())
+	hud.engine_toggle_requested.connect(func(): sim.toggle_engine())
+	hud.throttle_requested.connect(func(v: float): sim.set_throttle(v))
+	hud.menu_requested.connect(_go_menu)
+
+	_build_audio()
+	cam.update(sim, 1.0, get_viewport_rect().size)
+	_sync_visuals()
+	hud.notify("FLIGHT SYSTEMS READY", Level.INFO,
+		"%s  ·  ΔV %s" % [spec.vehicle_name, FlightFormat.speed(spec.total_delta_v())])
+
+
+# ------------------------------------------------------------------ frame loop
+
+func _process(delta: float) -> void:
+	if sim == null:
+		return
+	var dt: float = minf(delta, 0.05)
+	_read_continuous_input(dt)
+	sim.step(dt)
+	_drain_graveyard()
+	cam.update(sim, dt, get_viewport_rect().size)
+	_sync_visuals()
+	_update_audio(dt)
+	world_view.queue_redraw()
+
+
+func _read_continuous_input(dt: float) -> void:
+	var turn: float = 0.0
+	if Input.is_action_pressed(&"fl_pitch_left"):
+		turn -= 1.0
+	if Input.is_action_pressed(&"fl_pitch_right"):
+		turn += 1.0
+	sim.turn_input = turn
+	if Input.is_action_pressed(&"fl_throttle_up"):
+		sim.set_throttle(sim.throttle + dt * THROTTLE_RATE)
+	if Input.is_action_pressed(&"fl_throttle_down"):
+		sim.set_throttle(sim.throttle - dt * THROTTLE_RATE)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if sim == null:
+		return
+	if event.is_action_pressed(&"fl_map"):
+		_toggle_map()
+	elif event.is_action_pressed(&"ui_cancel") and map.visible:
+		_toggle_map()
+	elif event.is_action_pressed(&"fl_engine_toggle"):
+		sim.toggle_engine()
+	elif event.is_action_pressed(&"fl_stage"):
+		sim.do_stage()
+	elif event.is_action_pressed(&"fl_throttle_max"):
+		sim.set_throttle(1.0)
+	elif event.is_action_pressed(&"fl_warp_up"):
+		sim.change_warp(1)
+	elif event.is_action_pressed(&"fl_warp_down"):
+		sim.change_warp(-1)
+	elif event.is_action_pressed(&"fl_camera"):
+		cam.cycle_mode()
+	elif event.is_action_pressed(&"fl_restart") and sim.state == FlightSim.State.CRASHED:
+		_restart()
+	elif event is InputEventMouseButton and not map.visible:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			cam.nudge_zoom(1.0)
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			cam.nudge_zoom(-1.0)
+		else:
+			return
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+func _toggle_map() -> void:
+	if map.visible:
+		map.close()
+		hud.set_map_open(false)
+	else:
+		map.open()
+		hud.set_map_open(true)
+
+
+# ------------------------------------------------------------------ visuals
+
+func _sync_visuals() -> void:
+	var s: float = cam.rocket_scale()
+	rocket.position = cam.to_screen(sim.x, sim.y)
+	rocket.scale = Vector2(s, s)
+	rocket.rotation = cam.node_rotation(sim.angle)
+	rocket.visible = sim.state != FlightSim.State.CRASHED
+	var vacuum: float = 1.0 - clampf(sim.air_rho / 0.25, 0.0, 1.0)
+	rocket.set_flame(sim.throttle if sim.engine_can_fire() else 0.0, vacuum, sim.stage_index)
+	for d in sim.debris:
+		if d.node != null:
+			d.node.position = cam.to_screen(d.x, d.y)
+			d.node.scale = Vector2(s, s)
+			d.node.rotation = cam.node_rotation(d.angle)
+
+
+func _drain_graveyard() -> void:
+	for d in sim.graveyard:
+		if d.node != null and is_instance_valid(d.node):
+			d.node.queue_free()
+			d.node = null
+	sim.graveyard.clear()
+
+
+## One-shot particle burst in screen space (used for impacts and the crash).
+func _screen_burst(pos: Vector2, color: Color, amount: int, speed: float, life: float, size: float) -> void:
+	var p := CPUParticles2D.new()
+	p.position = pos
+	p.one_shot = true
+	p.amount = amount
+	p.lifetime = life
+	p.explosiveness = 0.95
+	p.direction = Vector2(0.0, -1.0)
+	p.spread = 180.0
+	p.gravity = Vector2(0.0, 40.0)
+	p.initial_velocity_min = speed * 0.3
+	p.initial_velocity_max = speed
+	p.scale_amount_min = size * 0.5
+	p.scale_amount_max = size
+	var g := Gradient.new()
+	g.colors = PackedColorArray([color, Color(color.r, color.g, color.b, 0.0)])
+	g.offsets = PackedFloat32Array([0.0, 1.0])
+	p.color_ramp = g
+	debris_layer.add_child(p)
+	p.emitting = true
+	get_tree().create_timer(life + 0.4).timeout.connect(p.queue_free)
+
+
+# ------------------------------------------------------------------ flight events -> HUD / fx
+
+func _on_flight_event(id: StringName, data: Dictionary) -> void:
+	match id:
+		&"ignition":
+			var st: RocketSpec.StageSpec = spec.stages[int(data.get("stage", 0))]
+			hud.notify("ENGINE IGNITION", Level.INFO, "Stage %d  ·  %s" % [int(data.get("stage", 0)) + 1, st.engine_name])
+			rocket.burst(Vector2(0.0, 360.0), Color(1.0, 0.8, 0.45), 26, 380.0, 0.7, 14.0)
+			if _ignite_audio.stream != null and not _ignite_audio.playing:
+				_ignite_audio.play()
+		&"shutdown":
+			var reason: String = String(data.get("reason", "MANUAL"))
+			if reason == "FUEL DEPLETED":
+				var hint: String = "Press X to stage" if sim.can_stage() else "No fuel remaining"
+				hud.notify("ENGINE SHUTDOWN", Level.WARNING, "Fuel depleted  ·  %s" % hint)
+			elif reason == "MANUAL":
+				hud.notify("ENGINE SHUTDOWN", Level.INFO)
+		&"liftoff":
+			if bool(data.get("first", false)):
+				hud.notify("LIFTOFF", Level.SUCCESS, "Mission clock started")
+			elif data.get("body", &"") == &"moon":
+				hud.notify("LUNAR LIFTOFF", Level.SUCCESS, "Leaving the Moon")
+			else:
+				hud.notify("LIFTOFF", Level.SUCCESS, "Relaunch from Earth")
+		&"max_q":
+			hud.notify("MAXIMUM DYNAMIC PRESSURE", Level.WARNING, "Max-Q  %.1f kPa" % (float(data.get("q", 0.0)) / 1000.0))
+		&"stage_sep":
+			_on_stage_separation(data)
+		&"atmo_exit":
+			hud.notify("ATMOSPHERE EXIT", Level.INFO, "Above %s" % FlightFormat.dist(world.earth_atmo_height))
+		&"atmo_entry":
+			hud.notify("ATMOSPHERE ENTRY", Level.WARNING, "Drag and heating increasing")
+		&"low_fuel":
+			hud.notify("LOW FUEL", Level.WARNING, "Stage %d  ·  %d%% remaining" % [int(data.get("stage", 0)) + 1, int(roundf(float(data.get("pct", 0.0)) * 100.0))])
+		&"no_fuel":
+			hud.notify("NO FUEL", Level.CRITICAL, "Stage the rocket (X) to use the next engine" if sim.can_stage() else "This stage is empty")
+		&"stage_denied":
+			hud.notify("STAGING UNAVAILABLE", Level.WARNING, String(data.get("reason", "")))
+		&"warp_changed":
+			hud.notify("TIME WARP x%d" % int(data.get("warp", 1)), Level.INFO)
+		&"warp_denied":
+			hud.notify("TIME WARP UNAVAILABLE", Level.WARNING, String(data.get("reason", "")))
+		&"warp_cancelled":
+			hud.notify("TIME WARP DISENGAGED", Level.WARNING, String(data.get("reason", "")))
+		&"soi_moon":
+			hud.notify("LUNAR SPHERE OF INFLUENCE", Level.INFO, "The Moon is now the reference body")
+		&"soi_earth":
+			hud.notify("LEFT LUNAR INFLUENCE", Level.INFO, "Earth is the reference body")
+		&"touchdown":
+			hud.notify("TOUCHDOWN", Level.SUCCESS, "Safe landing on Earth")
+			_screen_burst(rocket.position + Vector2(0.0, 30.0), Color(0.7, 0.65, 0.55, 0.8), 30, 140.0, 1.6, 10.0)
+		&"moon_landing_success":
+			hud.notify("MOON LANDING SUCCESS", Level.SUCCESS, "Touchdown confirmed")
+			_screen_burst(rocket.position + Vector2(0.0, 30.0), Color(0.75, 0.75, 0.78, 0.8), 40, 150.0, 2.2, 9.0)
+			var xp: int = 0
+			if not _xp_awarded:
+				_xp_awarded = true
+				xp = XP_REWARD
+				GameState.add_xp(xp)
+			var report: Dictionary = data.duplicate()
+			get_tree().create_timer(1.6).timeout.connect(func(): outcome.show_success(report, xp))
+		&"crash":
+			hud.notify("VEHICLE LOST", Level.CRITICAL, sim.crash_reason)
+			_screen_burst(rocket.position, Color(1.0, 0.6, 0.2), 70, 320.0, 1.4, 16.0)
+			_screen_burst(rocket.position, Color(0.5, 0.5, 0.52, 0.8), 50, 180.0, 2.6, 18.0)
+			if _boom_audio.stream != null:
+				_boom_audio.play()
+			var rep: Dictionary = data.duplicate()
+			get_tree().create_timer(1.3).timeout.connect(func(): outcome.show_crash(rep))
+		&"debris_impact":
+			var d: FlightDebris = data.get("debris")
+			if d != null and d.node != null and is_instance_valid(d.node) and d.node.position.length() < 6000.0:
+				_screen_burst(d.node.position, Color(0.8, 0.7, 0.55, 0.8), 18, 90.0, 1.2, 8.0)
+
+
+func _on_stage_separation(data: Dictionary) -> void:
+	var from_idx: int = int(data.get("from", 0))
+	var to_idx: int = int(data.get("to", 1))
+	var d: FlightDebris = data.get("debris")
+	var st: RocketSpec.StageSpec = spec.stages[from_idx]
+	var node: Node2D = rocket.detach_booster(st.detach_offset_px)
+	if node != null and d != null:
+		d.node = node
+		debris_layer.add_child(node)
+		node.position = cam.to_screen(d.x, d.y)
+		node.scale = Vector2(cam.rocket_scale(), cam.rocket_scale())
+		node.rotation = cam.node_rotation(d.angle)
+	# separation flash + sparks at the stage joint
+	rocket.burst(Vector2(0.0, RocketAssembler.BODY_BOTTOM_PX), Color(1.0, 0.85, 0.5), 34, 520.0, 0.55, 12.0)
+	rocket.burst(Vector2(0.0, RocketAssembler.BODY_BOTTOM_PX), Color(0.8, 0.85, 1.0, 0.8), 14, 240.0, 0.9, 20.0)
+	var sub: String = "Stage %d jettisoned" % (from_idx + 1)
+	if bool(data.get("ignite", false)):
+		sub += "  ·  Stage %d engine ignited" % (to_idx + 1)
+	hud.notify("STAGE SEPARATION", Level.SUCCESS, sub)
+
+
+# ------------------------------------------------------------------ audio
+
+func _build_audio() -> void:
+	_engine_audio = _make_player("Rocket Propulsion - Flying 1.mp3", true, -60.0)
+	_boom_audio = _make_player("Rocket Explosion 1.mp3", false, -3.0)
+	_ignite_audio = _make_player("Rocket Launch 1.mp3", false, -7.0)
+
+
+func _make_player(file: String, loop: bool, volume_db: float) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	add_child(p)
+	var path: String = SFX_DIR + file
+	if ResourceLoader.exists(path):
+		var st: AudioStream = load(path)
+		if st is AudioStreamMP3:
+			(st as AudioStreamMP3).loop = loop
+		p.stream = st
+	p.volume_db = volume_db
+	return p
+
+
+func _update_audio(_dt: float) -> void:
+	if _engine_audio.stream == null:
+		return
+	var firing: bool = sim.engine_can_fire() and sim.warp_index == 0
+	if firing:
+		# rumble fades in thin air / vacuum (heard through the structure only)
+		var air: float = clampf(sim.air_rho / sim.world.earth_rho0 * 4.0, 0.0, 1.0)
+		_engine_audio.volume_db = lerpf(-34.0, -8.0, sim.throttle) - (1.0 - air) * 12.0
+		if not _engine_audio.playing:
+			_engine_audio.play()
+	elif _engine_audio.playing:
+		_engine_audio.stop()
+
+
+# ------------------------------------------------------------------ scene control
+
+func _restart() -> void:
+	SceneRouter.go_to(FLIGHT_SCENE)
+
+
+func _go_menu() -> void:
+	SceneRouter.go_to(MENU_SCENE)

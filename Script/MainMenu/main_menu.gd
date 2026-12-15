@@ -1,7 +1,7 @@
 extends Control
 
 const WORKSHOP_SCENE := "res://Scene/Workshop/workshop.tscn"
-const FLIGHT_SCENE := "res://Scene/Flight/flight_placeholder.tscn"
+const FLIGHT_SCENE := "res://Scene/Flight/flight.tscn"
 const HANGAR_SCENE := "res://Scene/Hangar/hangar.tscn"
 const MAP_SCENE := "res://Scene/Planets/planets_map.tscn"
 const BADGES_SCENE := "res://Scene/Badges/badges.tscn"
