@@ -7,7 +7,7 @@ const FONT: Font = preload("res://Assets/UI/Fonts/LilitaOne-Regular.ttf")
 const SKINS := [
 	{"id": "dizon_engine", "name": "DIZON", "title": "Dizon Inferno", "theme": "flames", "bells": 3,
 		"text": Color("ffe27a"), "edge": Color("2a0505"), "trim": Color("f0a63a"), "bell": Color("b8743f")},
-	{"id": "onedoza_engine", "name": "ONEDOZA", "title": "Onedoza Tide", "theme": "waves", "bells": 2,
+	{"id": "obedoza_engine", "name": "OBEDOZA", "title": "Obedoza Tide", "theme": "waves", "bells": 2,
 		"text": Color("f4fdff"), "edge": Color("04213f"), "trim": Color("9fd8ea"), "bell": Color("7f9db0")},
 	{"id": "cantella_engine", "name": "CANTELLA", "title": "Cantella Royal", "theme": "royal", "bells": 3,
 		"text": Color("ffe9a8"), "edge": Color("24093d"), "trim": Color("e9bd4c"), "bell": Color("d3a23c")},

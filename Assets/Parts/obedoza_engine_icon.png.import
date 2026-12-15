@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://twr7hbvs2sp"
-path="res://.godot/imported/onedoza_engine_icon.png-a3f511fd534a5dada1b5ab8006e8a586.ctex"
+uid="uid://b778g1dmv0nap"
+path="res://.godot/imported/obedoza_engine_icon.png-a6d085ef76e3134f57267f89c83e8400.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Assets/Parts/onedoza_engine_icon.png"
-dest_files=["res://.godot/imported/onedoza_engine_icon.png-a3f511fd534a5dada1b5ab8006e8a586.ctex"]
+source_file="res://Assets/Parts/obedoza_engine_icon.png"
+dest_files=["res://.godot/imported/obedoza_engine_icon.png-a6d085ef76e3134f57267f89c83e8400.ctex"]
 
 [params]
 
