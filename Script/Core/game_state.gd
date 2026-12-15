@@ -1,6 +1,4 @@
 extends Node
-## Autoload name: GameState
-## Single source of truth. UI never owns data; it listens to these signals.
 
 signal stars_changed(value: int)
 signal bolts_changed(value: int)
@@ -8,26 +6,33 @@ signal level_changed(level: int)
 signal xp_changed(xp: int, needed: int)
 signal part_unlocked(part_id: StringName)
 signal blueprint_changed
+signal grid_blueprint_changed
 
 const SAVE_PATH := "user://save.json"
 const PARTS_DIR := "res://Data/Parts/"
 ## In unlock order: landing on one opens the next. Ids match Data/solar_system.json.
 const DESTINATIONS: Array[StringName] = [&"moon", &"mars", &"venus"]
+const SfsDataScript = preload("res://Script/Core/sfs_data.gd")
+const GridBlueprintScript = preload("res://Script/Core/grid_blueprint.gd")
 
 var player_name := "CAPTAIN LEO"
-var stars := 1420: set = _set_stars     # demo values from the mockups
+var stars := 1420: set = _set_stars
 var bolts := 350: set = _set_bolts
 var level := 1
-var xp := 40                            # demo value so the XP bar isn't empty
-var owned: Dictionary = {}              # part id -> true (bought parts)
-var blueprint := RocketBlueprint.new()  # the rocket the player flies
-var parts: Dictionary = {}              # part id -> PartData
-var destination: StringName = &"moon"   # where the next flight is headed
-var visited: Dictionary = {}            # destination id -> true (landed there)
+var xp := 40
+var owned: Dictionary = {}
+var blueprint := RocketBlueprint.new()
+var grid_blueprint: GridBlueprintScript = null
+var target_body := "moon"
+var sfs_data: SfsDataScript = SfsDataScript.new()
+var parts: Dictionary = {}
+var destination: StringName = &"moon"
+var visited: Dictionary = {}
 
 func _ready() -> void:
+	sfs_data.load_all()
 	_load_parts()
-	blueprint = _starter_rocket()   # fresh saves start with this rocket
+	blueprint = _starter_rocket()
 	load_game()
 
 func _starter_rocket() -> RocketBlueprint:
@@ -38,10 +43,9 @@ func _starter_rocket() -> RocketBlueprint:
 	bp.set_part(PartData.Category.ENGINE, &"double_nozzle")
 	return bp
 
-# ---------- parts ----------
 func _load_parts() -> void:
 	for file in DirAccess.get_files_at(PARTS_DIR):
-		var f := file.trim_suffix(".remap")  # exported builds rename resources
+		var f := file.trim_suffix(".remap")
 		if f.ends_with(".tres"):
 			var p := load(PARTS_DIR + f) as PartData
 			if p:
@@ -77,7 +81,6 @@ func try_buy(p: PartData) -> bool:
 	save_game()
 	return true
 
-# ---------- progression ----------
 func xp_needed() -> int:
 	return 100 * level
 
@@ -102,6 +105,7 @@ func next_destination(id: StringName) -> StringName:
 func set_destination(id: StringName) -> void:
 	if is_destination_unlocked(id):
 		destination = id
+		target_body = String(id)
 		save_game()
 
 func mark_visited(id: StringName) -> void:
@@ -110,8 +114,37 @@ func mark_visited(id: StringName) -> void:
 
 func set_blueprint(bp: RocketBlueprint) -> void:
 	blueprint = bp.duplicate_bp()
+	grid_blueprint = null
 	blueprint_changed.emit()
+	grid_blueprint_changed.emit()
 	save_game()
+
+func set_grid_blueprint(gb: GridBlueprintScript) -> void:
+	grid_blueprint = gb.duplicate_blueprint() if gb != null else null
+	if grid_blueprint != null and not grid_blueprint.target_body.is_empty():
+		target_body = grid_blueprint.target_body
+	grid_blueprint_changed.emit()
+	save_game()
+
+func get_active_grid_blueprint() -> GridBlueprintScript:
+	if not sfs_data.is_loaded:
+		sfs_data.load_all()
+	if grid_blueprint != null and not grid_blueprint.parts.is_empty():
+		return grid_blueprint.duplicate_blueprint()
+	return GridBlueprintScript.from_rocket_blueprint(blueprint, sfs_data, target_body)
+
+func load_preset(preset_id: String) -> GridBlueprintScript:
+	if not sfs_data.is_loaded:
+		sfs_data.load_all()
+	var raw: Variant = sfs_data.presets.get(preset_id, {})
+	if not (raw is Dictionary) or (raw as Dictionary).is_empty():
+		return null
+	var gb: GridBlueprintScript = GridBlueprintScript.from_dict(raw as Dictionary, sfs_data)
+	set_grid_blueprint(gb)
+	return gb
+
+func get_rocket_stats() -> Dictionary:
+	return get_active_grid_blueprint().compute_stats(sfs_data)
 
 func _set_stars(v: int) -> void:
 	stars = maxi(v, 0)
@@ -121,15 +154,16 @@ func _set_bolts(v: int) -> void:
 	bolts = maxi(v, 0)
 	bolts_changed.emit(bolts)
 
-# ---------- save / load ----------
 func save_game() -> void:
 	var data := {
 		"name": player_name, "stars": stars, "bolts": bolts,
 		"level": level, "xp": xp,
+		"target_body": target_body,
 		"owned": owned.keys().map(func(k): return String(k)),
 		"blueprint": blueprint.to_dict(),
 		"destination": String(destination),
 		"visited": visited.keys().map(func(k): return String(k)),
+		"grid_blueprint": grid_blueprint.to_dict() if grid_blueprint != null else {},
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
@@ -146,6 +180,7 @@ func load_game() -> void:
 	bolts = int(d.get("bolts", bolts))
 	level = int(d.get("level", level))
 	xp = int(d.get("xp", xp))
+	target_body = str(d.get("target_body", target_body))
 	owned.clear()
 	for id in d.get("owned", []):
 		owned[StringName(id)] = true
@@ -157,3 +192,12 @@ func load_game() -> void:
 	var bp_data: Variant = d.get("blueprint", {})
 	if bp_data is Dictionary:
 		blueprint = RocketBlueprint.from_dict(bp_data)
+	var gb_data: Variant = d.get("grid_blueprint", {})
+	if gb_data is Dictionary:
+		var gb_parts: Variant = (gb_data as Dictionary).get("parts", [])
+		if gb_parts is Array and not (gb_parts as Array).is_empty():
+			grid_blueprint = GridBlueprintScript.from_dict(gb_data as Dictionary, sfs_data)
+		else:
+			grid_blueprint = null
+	else:
+		grid_blueprint = null
