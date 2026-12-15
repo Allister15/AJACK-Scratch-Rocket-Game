@@ -7,7 +7,7 @@
 [resource]
 script = ExtResource("1")
 id = &"starry_nose"
-display_name = "Starry Nose"
+display_name = "Midnight"
 category = 0
 icon = ExtResource("2")
 sprite = ExtResource("3")

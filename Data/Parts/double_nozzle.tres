@@ -7,7 +7,7 @@
 [resource]
 script = ExtResource("1")
 id = &"double_nozzle"
-display_name = "Double"
+display_name = "Twin Bell"
 category = 3
 icon = ExtResource("2")
 sprite = ExtResource("3")

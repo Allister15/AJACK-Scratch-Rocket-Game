@@ -21,6 +21,8 @@ func set_part(cat: int, part: PartData, animate := true) -> void:
 	s.visible = part != null
 	s.texture = part.sprite if part else null
 	if animate and part:
-		s.scale = Vector2.ONE * 0.6
-		create_tween().tween_property(s, "scale", Vector2.ONE, 0.35) \
-			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		s.scale = Vector2.ONE * 0.94
+		s.modulate.a = 0.0
+		create_tween().tween_property(s, "modulate:a", 1.0, 0.2)
+		create_tween().tween_property(s, "scale", Vector2.ONE, 0.25) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)

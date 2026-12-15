@@ -1,449 +1,619 @@
-"""Generates ALL placeholder art for the sample project (PIL, 4x supersampled).
-Replace the PNGs with real art later; filenames are what the project references."""
-import math, random, os
-from PIL import Image, ImageDraw, ImageFilter, ImageChops, ImageFont
+"""Generates the game's art: rocket parts, icons and backgrounds.
 
-ROOT = os.path.join(os.path.dirname(__file__), "..")
+    pip install pillow numpy
+    python Tools/art_gen.py            (then let Godot re-import)
+
+Look: shaded aerospace hardware, one key light from the upper right, a cool rim light from the
+left, no outlines. Shapes are drawn as supersampled masks and lit with numpy. File names and canvas
+sizes are what the scenes and Data/Parts/*.tres reference, so keep them when changing the art.
+"""
+import math, os
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 P = lambda *a: os.path.join(ROOT, *a)
-def hexc(h, a=255):
-    h = h.lstrip("#"); return (int(h[0:2],16), int(h[2:4],16), int(h[4:6],16), a)
-OUT = hexc("1c2a55")   # cartoon outline
+S = 4  # supersampling for parts
 
-class Cv:
-    def __init__(s, w, h, S=4):
-        s.w, s.h, s.S = w, h, S
-        s.im = Image.new("RGBA", (w*S, h*S), (0,0,0,0)); s.d = ImageDraw.Draw(s.im, "RGBA")
-    def _p(s, pts): return [(x*s.S, y*s.S) for x, y in pts]
-    def poly(s, pts, fill=None, out=None, w=0):
-        if fill: s.d.polygon(s._p(pts), fill=fill)
-        if out and w: s.d.line(s._p(pts+[pts[0], pts[1]]), fill=out, width=int(w*s.S), joint="curve")
-    def ell(s, b, fill=None, out=None, w=0):
-        s.d.ellipse([c*s.S for c in b], fill=fill, outline=out, width=int(w*s.S))
-    def rr(s, b, r, fill=None, out=None, w=0):
-        s.d.rounded_rectangle([c*s.S for c in b], radius=r*s.S, fill=fill, outline=out, width=int(w*s.S))
-    def line(s, pts, fill, w):
-        s.d.line(s._p(pts), fill=fill, width=int(w*s.S), joint="curve")
-    def circle(s, x, y, r, fill=None, out=None, w=0): s.ell((x-r, y-r, x+r, y+r), fill, out, w)
-    def done(s): return s.im.resize((s.w, s.h), Image.LANCZOS)
+WHITE, GRAPHITE, STEEL = (226, 229, 233), (44, 49, 57), (150, 157, 166)
+RED, NAVY, GOLD = (178, 44, 34), (25, 38, 66), (196, 150, 74)
+ORANGE, GREEN, VIOLET, BLUE = (205, 98, 36), (46, 112, 88), (74, 58, 120), (38, 84, 150)
 
-def star_pts(cx, cy, r1, r2, n=5, rot=-90):
-    pts = []
-    for i in range(n*2):
-        r = r1 if i % 2 == 0 else r2
-        a = math.radians(rot + i*180/n); pts.append((cx + r*math.cos(a), cy + r*math.sin(a)))
-    return pts
-
-def dashed(c, pts, color, w, dash=14, gap=10):
-    for (x0,y0),(x1,y1) in zip(pts, pts[1:]):
-        L = math.hypot(x1-x0, y1-y0)
-        if L == 0: continue
-        t = 0
-        while t < L:
-            e = min(t+dash, L)
-            c.line([(x0+(x1-x0)*t/L, y0+(y1-y0)*t/L), (x0+(x1-x0)*e/L, y0+(y1-y0)*e/L)], color, w)
-            t += dash+gap
 
 def save(im, *path):
-    p = P(*path); os.makedirs(os.path.dirname(p), exist_ok=True); im.save(p)
+    p = P(*path)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    im.save(p)
+
+
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+
+# ------------------------------------------------------------------ SHADING
+class Art:
+    """Float RGBA canvas in supersampled pixels; every draw call takes design-space units."""
+
+    def __init__(s, w, h):
+        s.w, s.h = w, h
+        s.rgb = np.zeros((h * S, w * S, 3), np.float32)
+        s.a = np.zeros((h * S, w * S), np.float32)
+        yy, xx = np.mgrid[0:h * S, 0:w * S].astype(np.float32)
+        s.x, s.y = (xx + .5) / S, (yy + .5) / S
+
+    def mask(s, fn):
+        im = Image.new("L", (s.w * S, s.h * S), 0)
+        fn(ImageDraw.Draw(im))
+        return np.asarray(im, np.float32) / 255
+
+    def poly(s, pts):
+        return s.mask(lambda d: d.polygon([(x * S, y * S) for x, y in pts], fill=255))
+
+    def rect(s, x0, y0, x1, y1, r=0):
+        return s.mask(lambda d: d.rounded_rectangle([x0 * S, y0 * S, x1 * S - 1, y1 * S - 1], r * S, fill=255))
+
+    def ell(s, cx, cy, rx, ry=None):
+        ry = rx if ry is None else ry
+        return (((s.x - cx) / rx) ** 2 + ((s.y - cy) / ry) ** 2 <= 1).astype(np.float32)
+
+    def put(s, m, col, alpha=1.0):
+        m = np.clip(m * alpha, 0, 1)
+        col = np.asarray(col, np.float32)
+        out = m + s.a * (1 - m)
+        k = np.where(out > 0, m / np.maximum(out, 1e-6), 0)[..., None]
+        s.rgb = s.rgb * (1 - k) + col * k
+        s.a = out
+
+    def done(s):
+        rgba = np.dstack([s.rgb * s.a[..., None], s.a * 255])
+        h, w = s.h, s.w
+        small = rgba.reshape(h, S, w, S, 4).mean((1, 3))
+        al = np.maximum(small[..., 3:4] / 255, 1e-6)
+        small[..., :3] = small[..., :3] / al
+        return Image.fromarray(np.clip(small + .5, 0, 255).astype(np.uint8), "RGBA")
+
+
+def cyl(u, gloss=.5, tight=26):
+    """Light on a vertical cylinder at u = -1..1. Returns (multiplier, added highlight)."""
+    u = np.clip(u, -1, 1)
+    nz = np.sqrt(np.maximum(0, 1 - u * u))
+    diff = np.maximum(0, u * .60 + nz * .80)
+    spec = np.maximum(0, u * .32 + nz * .947) ** (tight * 4) * gloss
+    mul = .16 + .92 * diff ** 1.15
+    return mul, spec
+
+
+def lit(col, u, gloss=.5, tight=26):
+    mul, spec = cyl(u, gloss, tight)
+    col = np.asarray(col, np.float32)
+    if col.ndim == 1:
+        col = np.broadcast_to(col, u.shape + (3,))
+    out = col * mul[..., None] + 255 * spec[..., None] * .55
+    rim = np.clip((-u - .80) / .20, 0, 1) ** 2
+    return np.clip(out + rim[..., None] * np.array([46, 78, 120], np.float32), 0, 255)
+
+
+def seam(a, m, y, u, w=1.4, dark=.5):
+    """Horizontal panel gap: dark groove with a lit lower lip."""
+    a.put(m * (np.abs(a.y - y) < w / 2), (10, 12, 16), dark)
+    a.put(m * (np.abs(a.y - y - w) < w / 2), (255, 255, 255), .16)
+
+
+def rivets(a, m, y, cx, hw, n, r=1.5):
+    for i in range(n):
+        t = -math.pi / 2 + math.pi * (i + .5) / n
+        x = cx + hw * math.sin(t)
+        a.put(m * a.ell(x, y, r * max(.35, math.cos(t)), r), (12, 14, 18), .5)
+
+
+def ring(a, cx, hw, y0, y1, col=STEEL, gloss=.8):
+    m = a.rect(cx - hw, y0, cx + hw, y1, 2)
+    a.put(m, lit(col, (a.x - cx) / hw, gloss, 18))
+    a.put(m * (a.y > y1 - 2), (0, 0, 0), .45)
+    a.put(m * (a.y < y0 + 1.2), (255, 255, 255), .25)
+
 
 # ------------------------------------------------------------------ ROCKET PARTS
 def nose(kind):
-    spec = {"red_cone": ("e53935","b71c1c",.55,150), "starry_nose": ("2f5fb3","1b3a7a",.55,150),
-            "gold_tip": ("ffc107","c79100",.85,125), "glass_dome": ("8fd8f5","3b95bd",.45,150),
-            "green_spike": ("43c463","1f8a3a",1.0,110), "mystic_nose": ("8e44ad","5b2b7a",.45,150)}
-    col, dark, ex, hw = spec[kind]; col, dark = hexc(col), hexc(dark)
-    c = Cv(360, 200); cx = 180
-    ys = [i*4 for i in range(51)]
-    L = [(cx - hw*(y/200)**ex, y) for y in ys]; R = [(cx + hw*(y/200)**ex, y) for y in reversed(ys)]
-    shape = L + R
-    c.poly(shape, col)
-    c.line([(cx - hw*0.62*(y/200)**ex, y+6) for y in range(30, 170, 6)], hexc("ffffff", 60), 10)
-    c.rr((cx-hw, 178, cx+hw, 200), 6, dark)
-    if kind in ("red_cone", "gold_tip", "green_spike"):
-        for i in range(7):
-            x = cx - hw + 18 + i*(2*hw-36)/6; c.circle(x, 189, 4, hexc("ffffff",200), OUT, 1.5)
-    if kind == "starry_nose":
-        for (x, y, r) in [(180,70,18),(130,130,16),(235,125,17),(180,160,14),(150,60,9),(215,80,9)]:
-            c.poly(star_pts(x, y, r, r*.45), hexc("ffd54a"), hexc("c79100"), 2)
-    if kind == "glass_dome":
-        c.ell((cx-hw*.8, 26, cx-hw*.2, 96), hexc("ffffff", 170))
-    if kind == "mystic_nose":
-        c.circle(cx, 8, 12, hexc("ffd54a"), OUT, 3)
-    c.poly(shape, None, OUT, 6)
-    return c.done()
+    a = Art(360, 200)
+    cx, t = 180, np.clip(a.y / 200, 0, 1)
+    ogive = lambda k: 150 * np.sqrt(np.maximum(0, 1 - (1 - k) ** 2)) ** 1.12
+    prof = {
+        "red_cone": lambda k: ogive(k), "starry_nose": lambda k: ogive(k) * .5 + 75 * k ** .62,
+        "gold_tip": lambda k: 150 * k ** .80, "glass_dome": lambda k: 150 * np.sqrt(np.maximum(0, 1 - (1 - k) ** 2.3)),
+        "green_spike": lambda k: np.where(k < .62, 72 * (k / .62) ** .85, 72 + 78 * (np.maximum(0, k - .62) / .38) ** .75),
+        "mystic_nose": lambda k: 150 * k ** .52,
+    }[kind]
+    hw = np.maximum(prof(t), .4)
+    u = (a.x - cx) / hw
+    m = np.clip((hw - np.abs(a.x - cx)) * S + .5, 0, 1)
+    base = {"red_cone": RED, "starry_nose": NAVY, "gold_tip": GRAPHITE, "glass_dome": (30, 44, 58),
+            "green_spike": STEEL, "mystic_nose": (34, 32, 44)}[kind]
+    a.put(m, lit(base, u, .9 if kind == "glass_dome" else .5))
+    part = lambda y0, y1, col, g=.6: a.put(m * ((a.y >= y0) & (a.y < y1)), lit(col, u, g))
+    if kind == "red_cone":
+        part(0, 20, STEEL, .9); part(132, 140, WHITE); seam(a, m, 20, u); seam(a, m, 92, u)
+    elif kind == "starry_nose":
+        part(0, 16, GOLD, .9); part(120, 123, GOLD, .9); part(128, 129.5, GOLD, .9); seam(a, m, 70, u)
+    elif kind == "gold_tip":
+        part(0, 74, GOLD, 1.0); seam(a, m, 74, u, 2); seam(a, m, 130, u)
+    elif kind == "green_spike":
+        part(0, 124, GREEN, .7); seam(a, m, 124, u, 2); rivets(a, m, 131, cx, 76, 12)
+    elif kind == "mystic_nose":
+        hue = np.clip(.5 + .5 * u, 0, 1)[..., None]
+        irid = lerp(np.array([44, 96, 130], np.float32), np.array([128, 70, 170], np.float32), hue)
+        a.put(m * (a.y < 150), lit(irid, u, .9)); seam(a, m, 150, u, 2); seam(a, m, 84, u)
+    elif kind == "glass_dome":
+        sky = np.clip(1 - t * 1.1, 0, 1)[..., None] * np.array([70, 130, 165], np.float32)
+        a.put(m, np.clip(a.rgb + sky * .55, 0, 255))
+        for k in (-.62, -.22, .22, .62):   # window frames follow the curvature
+            a.put(m * (np.abs(u - k) < 2.2 / hw), lit(STEEL, u, .6))
+        part(92, 97, STEEL, .8)
+        glare = np.exp(-((u - .42) / .10) ** 2) * np.exp(-((a.y - 62) / 34) ** 2)
+        a.put(m * glare, (235, 245, 255), .75)
+    ring(a, cx, 150, 180, 200, GRAPHITE if kind != "gold_tip" else STEEL)
+    rivets(a, m, 190, cx, 144, 20, 1.6)
+    return a.done()
 
-def porthole(c, cx, cy, r, glass="5aa9e6"):
-    c.circle(cx, cy, r+12, hexc("9aa7b8"), OUT, 5)
-    c.circle(cx, cy, r, hexc(glass), OUT, 5)
-    c.ell((cx-r*.6, cy-r*.7, cx-r*.05, cy-r*.15), hexc("ffffff", 150))
-    for a in range(0, 360, 45):
-        c.circle(cx+(r+6)*math.cos(math.radians(a)), cy+(r+6)*math.sin(math.radians(a)), 3.2, hexc("5c6b80"))
+
+def porthole(a, cx, cy, r, warm=False):
+    d = np.hypot(a.x - cx, a.y - cy)
+    ang = (a.x - cx) * .55 - (a.y - cy) * .83
+    a.put(d < r + 11, (0, 0, 0), .35)
+    bez = (150 + 85 * ang / (r + 9))[..., None] * np.array([.94, .97, 1.0], np.float32)
+    a.put(d < r + 9, np.clip(bez, 30, 250))
+    a.put(d < r + 2.5, np.clip(250 - bez * 1.15, 18, 200))
+    g = np.clip(.5 - ang / (2.2 * r), 0, 1)[..., None]
+    top, bot = ((255, 206, 140), (120, 66, 26)) if warm else ((58, 92, 126), (8, 14, 24))
+    a.put(d < r, lerp(np.array(bot, np.float32), np.array(top, np.float32), 1 - g))
+    crescent = (d < r - 4) & (np.hypot(a.x - cx + 7, a.y - cy - 8) > r - 2)
+    a.put(crescent, (240, 248, 255), .55)
+    for i in range(12):
+        t = i * math.pi / 6
+        a.put(a.ell(cx + (r + 5.8) * math.cos(t), cy + (r + 5.8) * math.sin(t), 1.5), (20, 24, 30), .75)
+
+
+def decal(a, m, text, cx, cy, size, col, alpha=.9, vertical=False):
+    f = ImageFont.truetype(P("Assets", "UI", "Fonts", "BarlowCondensed-SemiBold.ttf"), size * S)
+    b = f.getbbox(text)
+    t = Image.new("L", (b[2] - b[0] + 8, b[3] - b[1] + 8), 0)
+    ImageDraw.Draw(t).text((4 - b[0], 4 - b[1]), text, font=f, fill=255)
+    if vertical:
+        t = t.rotate(90, expand=True)
+    full = Image.new("L", (a.w * S, a.h * S), 0)
+    full.paste(t, (int(cx * S - t.width / 2), int(cy * S - t.height / 2)))
+    k, _ = cyl((a.x - 180) / 150)
+    a.put(m * np.asarray(full, np.float32) / 255, np.asarray(col, np.float32) * np.clip(k, .2, 1)[..., None], alpha)
+
 
 def body(kind):
-    c = Cv(360, 380); mask = Cv(360, 380); mask.rr((30, 0, 330, 380), 14, (255,255,255,255))
-    pat = Cv(360, 380)
+    a = Art(360, 380)
+    cx, u = 180, (a.x - 180) / 150
+    ang = np.arcsin(np.clip(u, -1, 1))           # wrap graphics around the hull
+    m = a.rect(30, 0, 330, 380)
+    col = np.zeros(a.x.shape + (3,), np.float32)
+    col[:] = {"classic": WHITE, "patchwork": WHITE, "striped_blue": WHITE, "steel": (172, 178, 186)}[kind]
     if kind == "classic":
-        pat.rr((0,0,360,380), 0, hexc("eef2f7"))
-        pat.rr((0,0,360,60), 0, hexc("e53935")); pat.rr((0,330,360,380), 0, hexc("e53935"))
-        pat.rr((0,60,360,72), 0, hexc("b71c1c")); pat.rr((0,318,360,330), 0, hexc("b71c1c"))
-    elif kind == "patchwork":
-        cols = ["f4b400","e53935","4a90d9","c9d2dc","f4b400","c9d2dc","e53935","4a90d9","4a90d9","f4b400","c9d2dc","e53935"]
-        i = 0
-        for r in range(4):
-            for q in range(3):
-                x0 = 30 + q*100; y0 = r*95
-                pat.rr((x0, y0, x0+100, y0+95), 0, hexc(cols[i]), hexc("7c8aa0"), 2); i += 1
+        col[(a.y < 46)] = GRAPHITE
+        col[(a.y > 52) & (a.y < 58)] = RED
+        col[(a.y > 330)] = GRAPHITE
+        col[(a.y > 282) & (a.y < 330) & (np.floor((ang + 9) / .5236) % 2 == 0)] = GRAPHITE  # roll pattern
+    elif kind == "patchwork":                  # thermal tiles
+        pal = np.array([WHITE, (206, 210, 215), (186, 191, 198), WHITE, (158, 165, 174)], np.float32)
+        iy = np.clip(a.y // 47.5, 0, 7).astype(int)
+        ix = np.floor((ang + math.pi / 2) / (math.pi / 6)).astype(int)
+        col = pal[(ix * 3 + iy * 7 + (ix * iy) % 4) % 5]
+        col[(iy == 0) | (iy == 7) | ((iy == 5) & (ix % 2 == 1))] = GRAPHITE
+        col[(iy == 6) & (ix % 2 == 0)] = ORANGE
     elif kind == "striped_blue":
-        for i in range(6):
-            pat.rr((30+i*50, 0, 80+i*50, 380), 0, hexc("2f6fd0" if i%2==0 else "eaf2ff"))
-    elif kind == "steel":
-        pat.rr((0,0,360,380), 0, hexc("a9b4c2"))
-        for y in (0, 126, 252): pat.rr((0, y+120, 360, y+126), 0, hexc("6f7c8e"))
-        for y in (30, 156, 282):
-            for x in (50, 310): pat.circle(x, y, 5, hexc("6f7c8e"))
-    c.im.paste(pat.im, (0,0), mask.im.split()[3])
-    c.line([(60, 20), (60, 360)], hexc("ffffff", 70), 12)
-    c.rr((30, 0, 330, 380), 14, None, OUT, 6)
-    porthole(c, 180, 190, 56, "ffb347" if kind == "steel" else "5aa9e6")
-    return c.done()
+        col[np.floor((ang + 9 + .13) / .2618) % 2 == 0] = BLUE
+        col[(a.y < 30) | (a.y > 350)] = NAVY
+    elif kind == "steel":                      # brushed stainless
+        rng = np.random.default_rng(5)
+        streak = np.repeat(rng.normal(0, 5, (380 * S // 2, 1)), 2, 0).astype(np.float32)
+        bands = 7 * np.sin(a.y / 9) + 5 * np.sin(u * 13 + a.y / 60)
+        col = col + (streak + bands)[..., None]
+    a.put(m, lit(col, u, .9 if kind == "steel" else .42, 14 if kind == "steel" else 26))
+    if kind == "patchwork":
+        for i in range(1, 8): seam(a, m, i * 47.5, u, 1.2, .45)
+        for i in range(1, 6):
+            xk = cx + 150 * math.sin(-math.pi / 2 + i * math.pi / 6)
+            a.put(m * (np.abs(a.x - xk) < .7), (10, 12, 16), .45)
+    else:
+        for y in ((76, 152, 228, 304) if kind == "steel" else (70, 270)):
+            seam(a, m, y, u); rivets(a, m, y + 7, cx, 146, 26, 1.3)
+    # umbilical raceway on the shadow side
+    a.put(a.rect(62, 64, 76, 330, 3), lit(tuple(int(c * .82) for c in (WHITE if kind != "steel" else STEEL)), u - .1, .2))
+    a.put(a.rect(76, 64, 78, 330), (0, 0, 0), .35)
+    porthole(a, cx, 168, 34, kind == "steel")
+    if kind != "patchwork":
+        decal(a, m, "SR-1", 262, 176, 34, RED if kind != "steel" else (40, 44, 52), .9, True)
+    a.put(m * np.clip(1 - a.y / 14, 0, 1), (0, 0, 0), .5)        # contact shadow under the nose ring
+    ring(a, cx, 150, 366, 380, STEEL)
+    return a.done()
+
 
 def fins(kind):
-    spec = {"swept_red":  ([(130,40),(30,190),(16,285),(120,250)], "e53935","b71c1c"),
-            "tri_yellow": ([(130,110),(12,285),(125,250)], "f4b400","c79100"),
-            "curved_orange": ([(130,50),(70,90),(30,150),(12,215),(14,285),(60,262),(125,240)], "ff8a1f","c25a00"),
-            "big_wings":  ([(130,20),(0,150),(0,290),(125,235)], "8e44ad","5b2b7a")}
-    pts, col, dark = spec[kind]; col, dark = hexc(col), hexc(dark)
-    c = Cv(460, 300)
+    pts, col = {"swept_red": ([(130, 40), (30, 190), (16, 285), (120, 250)], RED),
+                "tri_yellow": ([(130, 110), (12, 285), (125, 250)], GOLD),
+                "curved_orange": (None, ORANGE),
+                "big_wings": ([(130, 20), (0, 150), (0, 290), (125, 235)], (58, 56, 78))}[kind]
+    if pts is None:                            # ogive planform
+        pts = [(130 - 118 * math.sin(t * math.pi / 2) ** 1.5, 50 + 235 * (1 - math.cos(t * math.pi / 2))) for t in np.linspace(0, 1, 40)]
+        pts += [(70, 262), (125, 240)]
+    a = Art(460, 300)
     for mirror in (False, True):
-        P_ = [((460-x) if mirror else x, y) for x, y in pts]
-        c.poly(P_, col, OUT, 6)
-        a, b = P_[0], P_[-1]; c.line([a, b], dark, 8)
-    return c.done()
+        q = [((460 - x) if mirror else x, y) for x, y in pts]
+        m = a.poly(q)
+        dx = (460 - a.x) if mirror else a.x    # distance from the tip side
+        light = (.98 if mirror else .50) + .20 * (dx - 60) / 80 - .16 * (a.y - 150) / 150
+        a.put(m, np.clip(np.asarray(col, np.float32) * np.clip(light, .12, 1.25)[..., None], 0, 255))
+        # inset panel, bare-metal leading edge, dark trailing edge
+        ctr = np.mean(q, 0)
+        inner = [tuple(ctr + (np.array(p) - ctr) * .74) for p in q]
+        a.put(a.poly(inner), (0, 0, 0), .14)
+        def edge(p, c, w, al):
+            a.put(m * a.mask(lambda d: d.line([(x * S, y * S) for x, y in p], fill=255, width=int(w * S), joint="curve")), c, al)
+        lead = q[:-1] if kind != "curved_orange" else q[:40]
+        tail = q[-2:] if kind != "curved_orange" else q[39:]
+        edge(lead, (224, 230, 238) if mirror else (126, 142, 164), 7, .9)
+        edge(tail, (12, 14, 18), 9, .7)
+        hinge = [(ctr[0] * .4 + tail[-1][0] * .6, tail[-1][1] - 30), (ctr[0] * .75 + q[-2][0] * .25, ctr[1] + 36)]
+        edge(hinge, (8, 10, 14), 1.6, .6)
+    return a.done()
+
 
 def engine(kind):
-    c = Cv(360, 120)
-    def nozzle(cx, w, h, y0, main, rim):
-        c.poly([(cx-w*.35, y0), (cx+w*.35, y0), (cx+w*.5, y0+h), (cx-w*.5, y0+h)], hexc(main), OUT, 5)
-        c.rr((cx-w*.4, y0-4, cx+w*.4, y0+14), 5, hexc("7d8aa0"), OUT, 4)
-        c.rr((cx-w*.5, y0+h-12, cx+w*.5, y0+h), 5, hexc(rim), OUT, 4)
+    a = Art(360, 120)
+
+    def bell(cx, w, y0, y1, col, glow=None):
+        t = np.clip((a.y - y0) / (y1 - y0), 0, 1)
+        hw = w * (.40 + .60 * (1 - (1 - t) ** 1.9)) / 2
+        m = np.clip((hw - np.abs(a.x - cx)) * S + .5, 0, 1) * ((a.y >= y0) & (a.y <= y1))
+        u = (a.x - cx) / hw
+        heat = np.clip((t - .25) / .75, 0, 1)[..., None] * np.array([26, 2, -14], np.float32)
+        a.put(m, np.clip(lit(col, u, .9, 16) + heat, 0, 255))
+        for k in np.arange(.14, .97, .12):     # cooling channels
+            a.put(m * (np.abs(a.y - lerp(y0, y1, k)) < .7), (6, 8, 12), .45)
+        ry = w * .075                          # looking slightly up into the bell
+        ex = a.ell(cx, y1 - 1, w / 2, ry)
+        a.put(ex, lit(STEEL, (a.x - cx) / (w / 2), .8))
+        a.put(a.ell(cx, y1 - .5, w / 2 - 3, ry - 2), glow or (12, 12, 15))
+
+    plate = lambda x0, x1, c=GRAPHITE: (a.put(a.rect(x0, 0, x1, 20, 3), lit(c, (a.x - 180) / ((x1 - x0) / 2), .5)),
+                                       a.put(a.rect(x0, 16, x1, 20), (0, 0, 0), .4))
+    col = (108, 112, 120)
     if kind == "single_nozzle":
-        c.rr((100, 0, 260, 22), 8, hexc("7d8aa0"), OUT, 5); nozzle(180, 190, 100, 14, "b8c2d0", "ff8a1f")
+        bell(180, 176, 14, 106, col); plate(96, 264)
     elif kind == "double_nozzle":
-        c.rr((60, 0, 300, 22), 8, hexc("7d8aa0"), OUT, 5)
-        nozzle(120, 130, 100, 14, "b8c2d0", "ff8a1f"); nozzle(240, 130, 100, 14, "b8c2d0", "ff8a1f")
+        bell(118, 122, 14, 110, col); bell(242, 122, 14, 110, col); plate(56, 304)
     elif kind == "triple_nozzle":
-        c.rr((40, 0, 320, 22), 8, hexc("7d8aa0"), OUT, 5)
-        for x in (90, 180, 270): nozzle(x, 105, 100, 14, "d0d7e2", "e53935")
+        for x in (82, 278, 180): bell(x, 104, 14, 111, (150, 126, 100))
+        plate(40, 320)
     elif kind == "plasma":
-        c.rr((70, 0, 290, 22), 8, hexc("5b2b7a"), OUT, 5)
-        nozzle(180, 200, 100, 14, "6a5acd", "26d9e8")
-        c.ell((130, 70, 230, 118), hexc("26d9e8", 150))
-    return c.done()
+        bell(180, 196, 14, 104, (70, 76, 100), (120, 226, 246)); plate(76, 284, VIOLET)
+        a.put(np.exp(-((a.x - 180) / 60) ** 2 - ((a.y - 104) / 7) ** 2) * (a.y < 119), (210, 250, 255), .8)
+    return a.done()
 
-def fit_icon(im, size=256, box=215):
-    bb = im.getbbox(); im = im.crop(bb); r = min(box/im.width, box/im.height)
-    im = im.resize((max(1,int(im.width*r)), max(1,int(im.height*r))), Image.LANCZOS)
-    out = Image.new("RGBA", (size, size), (0,0,0,0)); out.paste(im, ((size-im.width)//2, (size-im.height)//2), im); return out
 
-def sticker(kind):
-    c = Cv(256, 256)
-    if kind == "smiley":
-        c.circle(128,128,100,hexc("ffd54a"),OUT,7); c.circle(95,105,11,OUT); c.circle(161,105,11,OUT)
-        c.line([(78,150),(100,180),(128,190),(156,180),(178,150)], OUT, 9)
+def patch(kind):
+    """Mission-patch decals."""
+    a = Art(256, 256)
+    d = np.hypot(a.x - 128, a.y - 128)
+    field = {"smiley": NAVY, "star": (30, 34, 42), "heart": (96, 28, 30), "planet": (24, 58, 70)}[kind]
+    sh = (1.08 - .30 * (a.y - 128) / 110 + .12 * (a.x - 128) / 110)[..., None]
+    a.put(d < 108, np.array(GOLD, np.float32) * sh)
+    a.put(d < 101, np.array(field, np.float32) * sh)
+    a.put((d < 93) & (d > 91), np.array(GOLD, np.float32) * sh)
+    ivory = np.array((232, 226, 210), np.float32) * np.clip(sh, 0, 1.08)
+    if kind == "smiley":                       # rocket and orbit roundel
+        hw = np.where(a.y < 100, 17 * np.sqrt(np.clip((a.y - 58) / 42, 0, 1)), 17)
+        a.put((np.abs(a.x - 128) < hw) & (a.y > 58) & (a.y < 170), ivory)
+        a.put(a.poly([(111, 136), (88, 182), (111, 170)]), ivory); a.put(a.poly([(145, 136), (168, 182), (145, 170)]), ivory)
+        e = np.hypot((a.x - 128) / 82, (a.y - 140) / 24)
+        a.put((np.abs(e - 1) < .055) & ~((np.abs(a.x - 128) < 22) & (a.y < 140)), np.array(GOLD, np.float32) * sh)
     elif kind == "star":
-        c.poly(star_pts(128,134,112,48), hexc("ffd54a"), hexc("c79100"), 8)
-    elif kind == "heart":
-        pts = []
-        for t in range(0, 360, 4):
-            r = math.radians(t); pts.append((128+7.2*16*math.sin(r)**3, 118-7.2*(13*math.cos(r)-5*math.cos(2*r)-2*math.cos(3*r)-math.cos(4*r))))
-        c.poly(pts, hexc("e53970"), hexc("9c1c45"), 7)
+        pts = [(128 + (68 if i % 2 == 0 else 27) * math.cos(math.radians(-90 + 36 * i)), 132 + (68 if i % 2 == 0 else 27) * math.sin(math.radians(-90 + 36 * i))) for i in range(10)]
+        a.put(a.poly(pts), ivory)
+        for i in range(0, 10, 1):              # faceted
+            a.put(a.poly([(128, 132), pts[i], pts[(i + 1) % 10]]), (0, 0, 0), .22 if i % 2 else 0)
+    elif kind == "heart":                      # valor shield
+        a.put(a.poly([(80, 78), (176, 78), (176, 134), (128, 190), (80, 134)]), ivory)
+        for i, y in enumerate((118, 144)):
+            a.put(a.poly([(88, y + 14), (128, y - 12), (168, y + 14), (168, y + 25), (128, y - 1), (88, y + 25)]), field)
     elif kind == "planet":
-        c.circle(128,128,70,hexc("8e6bd8"),OUT,7); c.ell((20,100,236,156), None, hexc("ffd54a"), 9)
-    return c.done()
+        pd = np.hypot(a.x - 128, a.y - 128)
+        a.put(pd < 46, ivory * np.clip(1.05 + (a.x - 128 - (a.y - 128)) / 130, .35, 1.1)[..., None])
+        xr, yr = (a.x - 128) * .94 + (a.y - 128) * .34, -(a.x - 128) * .34 + (a.y - 128) * .94
+        e = np.hypot(xr / 80, yr / 20)
+        a.put((np.abs(e - 1) < .07) & ~((pd < 46) & (yr < 0)), np.array(GOLD, np.float32) * sh)
+    return a.done()
 
-PARTS = [  # id, category, name, kind, star_cost, unlock_level
-    ("red_cone",0,"Red Cone","red_cone",0,1), ("starry_nose",0,"Starry Nose","starry_nose",0,1),
-    ("gold_tip",0,"Gold Tip","gold_tip",100,1), ("glass_dome",0,"Glass Dome","glass_dome",0,2),
-    ("green_spike",0,"Green Spike","green_spike",250,1), ("mystic_nose",0,"Mystic Nose","mystic_nose",0,4),
-    ("classic_body",1,"Classic","classic",0,1), ("patchwork_body",1,"Patchwork","patchwork",0,1),
-    ("striped_body",1,"Blue Stripes","striped_blue",150,1), ("steel_body",1,"Steel","steel",0,2),
-    ("swept_red",2,"Swept Red","swept_red",0,1), ("tri_yellow",2,"Yellow Tri","tri_yellow",0,1),
-    ("curved_orange",2,"Curvy","curved_orange",120,1), ("big_wings",2,"Big Wings","big_wings",0,3),
-    ("single_nozzle",3,"Single","single_nozzle",0,1), ("double_nozzle",3,"Double","double_nozzle",0,1),
-    ("triple_nozzle",3,"Triple","triple_nozzle",300,1), ("plasma_engine",3,"Plasma","plasma",0,4),
-    ("smiley",4,"Smiley","smiley",0,1), ("gold_star",4,"Star","star",0,1),
-    ("heart",4,"Heart","heart",50,1), ("mini_planet",4,"Planet","planet",0,3),
-]
+
+def fit_icon(im, size=256, box=220):
+    im = im.crop(im.getbbox())
+    r = min(box / im.width, box / im.height)
+    im = im.resize((max(1, int(im.width * r)), max(1, int(im.height * r))), Image.LANCZOS)
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.paste(im, ((size - im.width) // 2, (size - im.height) // 2), im)
+    return out
+
+
+PARTS = {  # file id -> (generator, kind). Names, prices and stats live in Data/Parts/*.tres
+    "red_cone": (nose, "red_cone"), "starry_nose": (nose, "starry_nose"), "gold_tip": (nose, "gold_tip"),
+    "glass_dome": (nose, "glass_dome"), "green_spike": (nose, "green_spike"), "mystic_nose": (nose, "mystic_nose"),
+    "classic_body": (body, "classic"), "patchwork_body": (body, "patchwork"),
+    "striped_body": (body, "striped_blue"), "steel_body": (body, "steel"),
+    "swept_red": (fins, "swept_red"), "tri_yellow": (fins, "tri_yellow"),
+    "curved_orange": (fins, "curved_orange"), "big_wings": (fins, "big_wings"),
+    "single_nozzle": (engine, "single_nozzle"), "double_nozzle": (engine, "double_nozzle"),
+    "triple_nozzle": (engine, "triple_nozzle"), "plasma_engine": (engine, "plasma"),
+    "smiley": (patch, "smiley"), "gold_star": (patch, "star"), "heart": (patch, "heart"), "mini_planet": (patch, "planet"),
+}
+
+
 def gen_parts():
-    fn = {0: nose, 1: body, 2: fins, 3: engine}
-    os.makedirs(P("Data","Parts"), exist_ok=True)
-    for pid, cat, name, kind, cost, lvl in PARTS:
-        sp = fn[cat](kind) if cat < 4 else sticker(kind)
-        save(sp, "Assets","Parts",f"{pid}_sprite.png"); save(fit_icon(sp), "Assets","Parts",f"{pid}_icon.png")
-        thrust = {0:1.0}.get(cat, 1.0) + (0.2 if cost else 0)
-        open(P("Data","Parts",f"{pid}.tres"), "w").write(f'''[gd_resource type="Resource" script_class="PartData" load_steps=4 format=3]
+    for pid, (fn, kind) in PARTS.items():
+        sp = fn(kind)
+        save(sp, "Assets", "Parts", pid + "_sprite.png")
+        save(fit_icon(sp), "Assets", "Parts", pid + "_icon.png")
 
-[ext_resource type="Script" path="res://Script/Core/part_data.gd" id="1"]
-[ext_resource type="Texture2D" path="res://Assets/Parts/{pid}_icon.png" id="2"]
-[ext_resource type="Texture2D" path="res://Assets/Parts/{pid}_sprite.png" id="3"]
 
-[resource]
-script = ExtResource("1")
-id = &"{pid}"
-display_name = "{name}"
-category = {cat}
-icon = ExtResource("2")
-sprite = ExtResource("3")
-star_cost = {cost}
-unlock_level = {lvl}
-stats = {{
-"fuel": 1.0,
-"thrust": {thrust},
-"weight": 1.0
-}}
-''')
+# ------------------------------------------------------------------ LINE ICONS (24-unit grid, white)
+class Pen:
+    def __init__(s, w, h, unit=24, stroke=1.6):
+        s.k = 8 * min(w, h) / unit
+        s.ox, s.oy = (w * 8 - unit * s.k) / 2, (h * 8 - unit * s.k) / 2
+        s.w, s.h, s.sw = w, h, stroke
+        s.im = Image.new("L", (w * 8, h * 8), 0)
+        s.d = ImageDraw.Draw(s.im)
 
-# ------------------------------------------------------------------ GHOST BLUEPRINT
-def gen_ghost():
-    c = Cv(520, 800); col = hexc("cfe6ff", 215); cx = 260; cy = 400
-    nose_pts = [(cx-150*(y/200)**.55, cy-390+y) for y in range(0, 201, 5)]
-    nose_pts += [(cx+150*(y/200)**.55, cy-390+y) for y in range(200, -1, -5)]
-    nose_pts.append(nose_pts[0]); dashed(c, nose_pts, col, 5)
-    dashed(c, [(cx-150,cy-190),(cx-150,cy+190),(cx+150,cy+190),(cx+150,cy-190),(cx-150,cy-190)], col, 5)
-    for sgn in (-1, 1):
-        pts = [(cx+sgn*(150-0), cy+30), (cx+sgn*(150+110), cy+160), (cx+sgn*(150+110), cy+260), (cx+sgn*120, cy+230)]
-        dashed(c, pts, col, 5)
-    dashed(c, [(cx-90,cy+190),(cx-110,cy+310),(cx+110,cy+310),(cx+90,cy+190)], col, 5)
-    for yy in (-190, 190):  # ring ellipses at the joints
-        pts = [(cx+150*math.cos(math.radians(a)), cy+yy+22*math.sin(math.radians(a))) for a in range(0, 361, 6)]
-        dashed(c, pts, col, 4, 12, 9)
-    save(c.done(), "Assets","UI","ghost.png")
+    def pt(s, p): return (s.ox + p[0] * s.k, s.oy + p[1] * s.k)
 
-# ------------------------------------------------------------------ ICONS
-def icon(name, w, h, fn):
-    c = Cv(w, h); fn(c, w, h); save(c.done(), "Assets","UI",name+".png")
+    def line(s, *pts, w=None, close=False):
+        pts = list(pts) + ([pts[0]] if close else [])
+        q, wd = [s.pt(p) for p in pts], (w or s.sw) * s.k
+        s.d.line(q, fill=255, width=int(wd))
+        for x, y in q: s.d.ellipse([x - wd / 2, y - wd / 2, x + wd / 2, y + wd / 2], fill=255)
 
-def i_star(c,w,h): c.poly(star_pts(w/2,h/2+3,w*.46,w*.2), hexc("ffc933"), hexc("e08a00"), w*.06); c.line([(w*.38,h*.40),(w*.5,h*.2)], hexc("fff3b0"), w*.05)
-def i_bolt(c,w,h):
-    c.poly([(w*.5+w*.34*math.cos(math.radians(a)), h*.36+w*.34*math.sin(math.radians(a))) for a in range(0,360,60)], hexc("b9c3d1"), hexc("5b6778"), 4)
-    c.circle(w*.5,h*.36,w*.14,hexc("5b6778")); c.rr((w*.4,h*.55,w*.6,h*.95),4,hexc("9aa6b6"),hexc("5b6778"),3)
-    for y in (.65,.75,.85): c.line([(w*.4,h*y),(w*.6,h*y-.04*h)], hexc("5b6778"), 3)
-def i_lock(c,w,h):
-    c.d.arc([w*.24*c.S, h*.04*c.S, w*.76*c.S, h*.6*c.S], 180, 360, fill=hexc("c5cdd8"), width=int(w*.1*c.S))
-    c.line([(w*.27,h*.33),(w*.27,h*.5)], hexc("c5cdd8"), w*.1); c.line([(w*.73,h*.33),(w*.73,h*.5)], hexc("c5cdd8"), w*.1)
-    c.rr((w*.14,h*.42,w*.86,h*.94), w*.1, hexc("ffc933"), hexc("a86b00"), w*.04)
-    c.circle(w*.5,h*.62,w*.08,hexc("5b3a00")); c.poly([(w*.47,h*.64),(w*.53,h*.64),(w*.56,h*.8),(w*.44,h*.8)], hexc("5b3a00"))
-def i_back(c,w,h): c.poly([(w*.05,h*.5),(w*.45,h*.1),(w*.45,h*.33),(w*.95,h*.33),(w*.95,h*.67),(w*.45,h*.67),(w*.45,h*.9)], hexc("fff3c4"), hexc("a86b00"), w*.05)
-def i_curve(c,w,h,flip):
-    pts = [(w*.5+w*.3*math.cos(math.radians(a)), h*.58+h*.28*math.sin(math.radians(a))) for a in range(200, 380, 10)]
-    if flip: pts = [(w-x, y) for x, y in pts]
-    c.line(pts, hexc("ffffff"), w*.1); x, y = pts[-1]; s = -1 if flip else 1
-    c.poly([(x-s*w*.17, y-h*.12), (x+s*w*.1, y+h*.14), (x+s*w*.2, y-h*.1)], hexc("ffffff"))
-def i_trash(c,w,h):
-    c.rr((w*.2,h*.28,w*.8,h*.92),6,hexc("ffffff"),None,0); c.rr((w*.12,h*.15,w*.88,h*.28),5,hexc("ffffff"))
-    c.rr((w*.38,h*.04,w*.62,h*.17),4,hexc("ffffff"))
-    for x in (.36,.5,.64): c.line([(w*x,h*.4),(w*x,h*.8)], hexc("e53935"), w*.06)
-def i_save(c,w,h):
-    c.rr((w*.1,h*.1,w*.9,h*.9),8,hexc("ffffff")); c.rr((w*.28,h*.1,w*.7,h*.36),3,hexc("5b8fd9")); c.rr((w*.22,h*.55,w*.78,h*.9),4,hexc("5b8fd9"))
-def i_bulb(c,w,h): c.circle(w*.5,h*.42,w*.3,hexc("ffd54a"),hexc("c79100"),3); c.rr((w*.36,h*.68,w*.64,h*.9),4,hexc("9aa6b6"),hexc("5b6778"),2)
-def i_gear(c,w,h):
-    for a in range(0,360,45): 
-        r=math.radians(a); c.circle(w*.5+w*.37*math.cos(r),h*.5+h*.37*math.sin(r),w*.11,hexc("aab6c6"))
-    c.circle(w*.5,h*.5,w*.34,hexc("aab6c6"),hexc("5b6778"),4); c.circle(w*.5,h*.5,w*.14,hexc("2a3a63"))
-def i_music(c,w,h):
-    c.circle(w*.32,h*.78,w*.16,hexc("ffffff")); c.circle(w*.74,h*.68,w*.16,hexc("ffffff"))
-    c.line([(w*.46,h*.78),(w*.46,h*.18),(w*.88,h*.08),(w*.88,h*.68)], hexc("ffffff"), w*.07)
-def i_speaker(c,w,h):
-    c.poly([(w*.1,h*.38),(w*.3,h*.38),(w*.5,h*.2),(w*.5,h*.8),(w*.3,h*.62),(w*.1,h*.62)], hexc("ffffff"))
-    for r in (.2,.34): c.d.arc([(w*.5-w*r+w*.12)*c.S,(h*.5-h*r)*c.S,(w*.5+w*r+w*.12)*c.S,(h*.5+h*r)*c.S],-45,45,fill=hexc("ffffff"),width=int(w*.06*c.S))
-def i_door(c,w,h): c.rr((w*.22,h*.08,w*.78,h*.92),6,hexc("ffb3a7"),hexc("8a1c10"),4); c.rr((w*.32,h*.2,w*.68,h*.8),4,hexc("4aa3df")); c.circle(w*.62,h*.52,w*.04,hexc("ffd54a"))
-def i_planet(c,w,h,col="ff9f1c",ring="ffd9a0"):
-    c.circle(w*.5,h*.5,w*.28,hexc(col),OUT,4); c.ell((w*.04,h*.38,w*.96,h*.64),None,hexc(ring),w*.06)
-    c.circle(w*.5,h*.5,w*.28,None,OUT,4)
-def i_blueprint(c,w,h):
-    c.rr((w*.1,h*.12,w*.78,h*.88),6,hexc("3b82d6"),hexc("ffffff"),3)
-    c.poly(star_pts(w*.44,h*.5,w*.2,w*.08,3,-90), None, hexc("ffffff"), 3)
-    c.line([(w*.35,h*.9),(w*.9,h*.3)], hexc("ffc933"), w*.12); c.circle(w*.9,h*.27,w*.1,hexc("ffc933"),OUT,3)
-def i_hangar(c,w,h):
-    c.poly([(w*.05,h*.4),(w*.5,h*.1),(w*.95,h*.4),(w*.95,h*.92),(w*.05,h*.92)], hexc("e8eef7"), OUT, 4)
-    c.rr((w*.22,h*.5,w*.78,h*.92),4,hexc("8a98ad"),OUT,3)
-    for y in (.6,.7,.8): c.line([(w*.24,h*y),(w*.76,h*y)], hexc("5b6778"), 3)
-def i_badge(c,w,h):
-    c.poly([(w*.3,h*.55),(w*.18,h*.95),(w*.38,h*.85),(w*.5,h*.95),(w*.5,h*.6)], hexc("4a90d9"), OUT, 3)
-    c.poly([(w*.7,h*.55),(w*.82,h*.95),(w*.62,h*.85),(w*.5,h*.95),(w*.5,h*.6)], hexc("2f6fd0"), OUT, 3)
-    c.circle(w*.5,h*.4,w*.32,hexc("ffc933"),hexc("a86b00"),4); c.poly(star_pts(w*.5,h*.4,w*.18,w*.08), hexc("fff3b0"), hexc("a86b00"), 2)
-def i_scope(c,w,h):
-    c.line([(w*.5,h*.45),(w*.3,h*.95)], hexc("cfd8e6"), w*.06); c.line([(w*.5,h*.45),(w*.7,h*.95)], hexc("cfd8e6"), w*.06)
-    c.poly([(w*.1,h*.35),(w*.75,h*.05),(w*.88,h*.3),(w*.23,h*.6)], hexc("6f86a8"), OUT, 3)
-def i_tab_cone(c,w,h): c.poly([(w*.1,h*.85)]+[(w*.5-w*.4*(t/20)**.55*1, h*.1+h*.75*t/20) for t in range(0,21)][::-1][:0]+[(w*.5,h*.1),(w*.9,h*.85),(w*.1,h*.85)], hexc("e53935"), OUT, 4)
-def i_tab_body(c,w,h): c.rr((w*.18,h*.1,w*.82,h*.9),w*.2,hexc("e8eef7"),OUT,4); c.circle(w*.5,h*.5,w*.15,hexc("5aa9e6"),OUT,3)
-def i_tab_fin(c,w,h): c.poly([(w*.2,h*.1),(w*.9,h*.5),(w*.2,h*.9),(w*.4,h*.5)], hexc("e8eef7"), OUT, 4)
-def i_tab_engine(c,w,h):
-    c.poly([(w*.5,h*.0),(w*.72,h*.5),(w*.5,h*.62),(w*.28,h*.5)], hexc("e8eef7"), OUT, 3)
-    c.poly([(w*.38,h*.62),(w*.5,h*.98),(w*.62,h*.62)], hexc("ff9f1c"), hexc("c25a00"), 3)
-def i_tab_sticker(c,w,h): c.poly(star_pts(w/2,h/2+2,w*.46,w*.22), hexc("ffc933"), hexc("e08a00"), 4); c.circle(w*.4,h*.5,3,OUT); c.circle(w*.6,h*.5,3,OUT); c.line([(w*.4,h*.62),(w*.5,h*.7),(w*.6,h*.62)],OUT,3)
+    def arc(s, cx, cy, rx, a0=0, a1=360, ry=None, rot=0, w=None):
+        ry = rx if ry is None else ry
+        c, n = math.radians(rot), max(8, int(abs(a1 - a0) / 4))
+        pts = []
+        for i in range(n + 1):
+            t = math.radians(a0 + (a1 - a0) * i / n)
+            x, y = rx * math.cos(t), ry * math.sin(t)
+            pts.append((cx + x * math.cos(c) - y * math.sin(c), cy + x * math.sin(c) + y * math.cos(c)))
+        s.line(*pts, w=w)
 
-def toggle(name, on):
-    c = Cv(116, 60); c.rr((2,6,114,54), 24, hexc("3fb950" if on else "5a6f94"), hexc("1c2a55"), 4)
-    x = 86 if on else 30; c.circle(x, 30, 19, hexc("ffffff"), hexc("1c2a55"), 3); save(c.done(), "Assets","UI",name+".png")
+    def fill(s, *pts, v=255): s.d.polygon([s.pt(p) for p in pts], fill=v)
+
+    def dot(s, x, y, r, v=255):
+        (px, py), r = s.pt((x, y)), r * s.k
+        s.d.ellipse([px - r, py - r, px + r, py + r], fill=v)
+
+    def out(s, name, col=(255, 255, 255)):
+        al = s.im.resize((s.w, s.h), Image.LANCZOS)
+        im = Image.new("RGBA", (s.w, s.h), col + (0,)); im.putalpha(al)
+        save(im, "Assets", "UI", name + ".png")
+
+
+def star(cx, cy, r, k=.42):
+    return [(cx + (r if i % 2 == 0 else r * k) * math.cos(math.radians(-90 + 36 * i)), cy + (r if i % 2 == 0 else r * k) * math.sin(math.radians(-90 + 36 * i))) for i in range(10)]
+
+
+def rocket(p):
+    p.line((12, 2.5), (15.6, 7), (15.6, 15.5), (8.4, 15.5), (8.4, 7), close=True)
+    p.line((8.4, 11), (5, 15), (5, 19), (8.4, 16.5)); p.line((15.6, 11), (19, 15), (19, 19), (15.6, 16.5))
+    p.arc(12, 9, 1.5); p.line((12, 18.5), (12, 21.5))
+
 
 def gen_icons():
-    for n,w,h,f in [("star",96,96,i_star),("bolt",96,96,i_bolt),("lock",96,96,i_lock),("arrow_back",72,72,i_back),
-        ("trash",64,64,i_trash),("save",64,64,i_save),("bulb",48,48,i_bulb),("gear",80,80,i_gear),("music",56,56,i_music),
-        ("speaker",56,56,i_speaker),("door",64,64,i_door),("menu_fly",110,110,i_planet),("menu_build",120,120,i_blueprint),
-        ("menu_hangar",72,72,i_hangar),("menu_map",80,80,lambda c,w,h:i_planet(c,w,h,"a855f7","e9c9ff")),("menu_badge",72,72,i_badge),
-        ("menu_scope",72,72,i_scope),
-        ("tab_nose",72,72,i_tab_cone),("tab_body",72,72,i_tab_body),("tab_fins",72,72,i_tab_fin),("tab_engine",72,72,i_tab_engine),("tab_sticker",72,72,i_tab_sticker)]:
-        icon(n,w,h,f)
-    icon("undo",64,64,lambda c,w,h:i_curve(c,w,h,False)); icon("redo",64,64,lambda c,w,h:i_curve(c,w,h,True))
-    toggle("toggle_on", True); toggle("toggle_off", False)
-    c = Cv(56,56); c.poly([(10,6),(50,28),(10,50)], hexc("fff3c4"), hexc("a86b00"), 3); save(c.done(),"Assets","UI","play.png")
+    def icon(name, w, h, fn, col=(255, 255, 255), stroke=1.6):
+        p = Pen(w, h, 24, stroke); fn(p); p.out(name, col)
+    L = lambda *ops: (lambda p: [getattr(p, o[0])(*o[1], **(o[2] if len(o) > 2 else {})) for o in ops])
+    icon("star", 96, 96, lambda p: p.fill(*star(12, 12.6, 10)), (242, 178, 76))
+    def nut(p):
+        p.fill(*[(12 + 10 * math.cos(math.radians(60 * i)), 12 + 10 * math.sin(math.radians(60 * i))) for i in range(6)]); p.dot(12, 12, 4.4, 0)
+    icon("bolt", 96, 96, nut, (160, 176, 196))
+    icon("lock", 96, 96, L(("line", [(5, 11), (19, 11), (19, 21), (5, 21)], {"close": True}), ("arc", [12, 8, 4.4, 180, 360]),
+         ("line", [(7.6, 8), (7.6, 11)]), ("line", [(16.4, 8), (16.4, 11)]), ("line", [(12, 15), (12, 17.4)])))
+    icon("arrow_back", 72, 72, L(("line", [(20, 12), (4, 12)]), ("line", [(10.5, 5.5), (4, 12), (10.5, 18.5)])))
+    icon("trash", 64, 64, L(("line", [(4, 6.5), (20, 6.5)]), ("line", [(9, 6.5), (9, 3.5), (15, 3.5), (15, 6.5)]),
+         ("line", [(6, 6.5), (7, 21), (17, 21), (18, 6.5)]), ("line", [(10, 11), (10, 16.5)]), ("line", [(14, 11), (14, 16.5)])))
+    icon("save", 64, 64, L(("line", [(4, 4), (16, 4), (20, 8), (20, 20), (4, 20)], {"close": True}),
+         ("line", [(7.5, 20), (7.5, 13.5), (16.5, 13.5), (16.5, 20)]), ("line", [(8, 4), (8, 8), (14, 8)])))
+    icon("bulb", 48, 48, L(("arc", [12, 12, 9.4]), ("line", [(12, 11), (12, 16.5)]), ("dot", [12, 7.6, 1.2])))
+    def gear(p):
+        for i in range(8):
+            t = math.radians(45 * i)
+            p.line((12 + 7 * math.cos(t), 12 + 7 * math.sin(t)), (12 + 9.8 * math.cos(t), 12 + 9.8 * math.sin(t)), w=2.6)
+        p.arc(12, 12, 6.8); p.arc(12, 12, 2.6)
+    icon("gear", 80, 80, gear)
+    icon("music", 56, 56, L(("arc", [6.5, 18, 2.8]), ("arc", [17, 16, 2.8]), ("line", [(9.3, 18), (9.3, 5.5), (19.8, 3.2), (19.8, 16)])))
+    icon("speaker", 56, 56, L(("line", [(3.5, 9.5), (7, 9.5), (11.5, 5.5), (11.5, 18.5), (7, 14.5), (3.5, 14.5)], {"close": True}),
+         ("arc", [11.5, 12, 4.4, -45, 45]), ("arc", [11.5, 12, 8.4, -48, 48])))
+    icon("door", 64, 64, L(("line", [(10, 4), (4.5, 4), (4.5, 20), (10, 20)]), ("line", [(9.5, 12), (20, 12)]), ("line", [(15.5, 7.5), (20, 12), (15.5, 16.5)])))
+    icon("menu_fly", 110, 110, rocket)
+    icon("menu_build", 120, 120, L(("line", [(3.5, 20.5), (12, 12)], {"w": 3.0}), ("arc", [15.8, 8.2, 5, -20, 290], {"w": 2.0}), ("line", [(13.2, 10.8), (10.5, 13.5)], {"w": 3.0})))
+    icon("menu_hangar", 72, 72, L(("line", [(3, 20.5), (3, 10), (12, 4), (21, 10), (21, 20.5)], {"close": True}),
+         ("line", [(7, 20.5), (7, 13), (17, 13), (17, 20.5)]), ("line", [(7, 16.8), (17, 16.8)])))
+    def planet(p):
+        p.arc(12, 12, 5.8); p.arc(12, 12, 11, -28, 208, 3.4, -20)
+    icon("menu_map", 80, 80, planet)
+    icon("menu_badge", 72, 72, L(("arc", [12, 9, 6.2]), ("line", [(8, 14), (6.5, 21.5), (12, 18.5), (17.5, 21.5), (16, 14)]), ("fill", star(12, 9.2, 3.4))))
+    icon("menu_scope", 72, 72, L(("line", [(3, 10), (17, 4), (19.5, 9), (5.5, 15)], {"close": True}), ("line", [(11, 13), (7.5, 21)]), ("line", [(11, 13), (14.5, 21)])))
+    icon("tab_nose", 72, 72, lambda p: (p.line(*[(12 - 7 * (t / 12) ** .55, 4 + 14 * t / 12) for t in range(13)]), p.line(*[(12 + 7 * (t / 12) ** .55, 4 + 14 * t / 12) for t in range(13)]), p.line((4, 20), (20, 20))))
+    icon("tab_body", 72, 72, L(("line", [(7, 3), (17, 3), (17, 21), (7, 21)], {"close": True}), ("arc", [12, 9.5, 2.2]), ("line", [(7, 16), (17, 16)])))
+    icon("tab_fins", 72, 72, L(("line", [(9, 3), (9, 17)]), ("line", [(15, 3), (15, 17)]), ("line", [(9, 9), (3, 16), (3, 21), (9, 17)]), ("line", [(15, 9), (21, 16), (21, 21), (15, 17)])))
+    icon("tab_engine", 72, 72, L(("line", [(8, 3), (16, 3)]), ("line", [(9.5, 3), (9.5, 7), (5.5, 15), (18.5, 15), (14.5, 7), (14.5, 3)]), ("line", [(9, 18.5), (9, 21)]), ("line", [(12, 18.5), (12, 22)]), ("line", [(15, 18.5), (15, 21)])))
+    icon("tab_sticker", 72, 72, L(("line", [(12, 2.5), (20, 5.5), (20, 12), (17, 17.5), (12, 21.5), (7, 17.5), (4, 12), (4, 5.5)], {"close": True}), ("fill", star(12, 11.4, 4.2))))
+    icon("undo", 64, 64, L(("line", [(8.5, 4.5), (4, 9), (8.5, 13.5)]), ("line", [(4, 9), (14, 9)]), ("arc", [14, 14, 5, -90, 90]), ("line", [(14, 19), (9, 19)])))
+    icon("redo", 64, 64, L(("line", [(15.5, 4.5), (20, 9), (15.5, 13.5)]), ("line", [(20, 9), (10, 9)]), ("arc", [10, 14, 5, 90, 270]), ("line", [(10, 19), (15, 19)])))
+    icon("play", 56, 56, L(("line", [(9, 4.5), (16.5, 12), (9, 19.5)], {"w": 2.0})))
+    icon("avatar", 128, 128, L(("arc", [12, 11, 8.2], {"w": 1.1}), ("line", [(6.8, 9), (8.5, 7), (15.5, 7), (17.2, 9), (17.2, 12), (15, 14.5), (9, 14.5), (6.8, 12)], {"w": 1.1, "close": True}),
+         ("line", [(6, 17), (4.5, 21.5), (19.5, 21.5), (18, 17)], {"w": 1.1})))
+    for name, on in (("toggle_on", True), ("toggle_off", False)):
+        im = Image.new("RGBA", (64 * 8, 36 * 8), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+        d.rounded_rectangle([16, 24, 64 * 8 - 16, 36 * 8 - 24], 120, fill=(38, 120, 150, 255) if on else (24, 32, 46, 255), outline=(96, 206, 236, 255) if on else (92, 108, 130, 255), width=12)
+        x = 47 if on else 17
+        d.ellipse([(x - 9) * 8, 9 * 8, (x + 9) * 8, 27 * 8], fill=(240, 246, 252, 255) if on else (140, 154, 174, 255))
+        save(im.resize((64, 36), Image.LANCZOS), "Assets", "UI", name + ".png")
 
-# ------------------------------------------------------------------ CHARACTERS
-def gen_robot():
-    c = Cv(300, 360)
-    c.line([(150,20),(150,60)], hexc("8a98ad"), 8); c.circle(150,18,13,hexc("e53935"),OUT,4)
-    c.rr((60,56,240,190),44,hexc("e8eef7"),OUT,6); c.rr((82,78,218,168),30,hexc("1b2a4e"),OUT,5)
-    for x in (122,178): c.d.arc([(x-16)*c.S,(112-14)*c.S,(x+16)*c.S,(112+18)*c.S],200,340,fill=hexc("3be0ff"),width=9*c.S)
-    c.d.arc([122*c.S,118*c.S,178*c.S,156*c.S],20,160,fill=hexc("3be0ff"),width=8*c.S)
-    c.rr((92,196,208,290),30,hexc("c9d4e3"),OUT,6); c.rr((112,214,188,262),10,hexc("2a8fbd"),OUT,4)
-    c.line([(122,242),(138,226),(152,246),(166,222),(178,238)], hexc("c9f6ff"), 4)
-    c.line([(92,222),(40,268),(20,230)], hexc("9aa7b8"), 18); c.circle(20,226,16,hexc("c9d4e3"),OUT,5)
-    c.line([(208,222),(262,262),(280,320)], hexc("9aa7b8"), 18); c.circle(280,322,16,hexc("c9d4e3"),OUT,5)
-    c.poly([(125,296),(175,296),(158,350),(142,350)], hexc("5ee0ff", 200))
-    save(c.done(), "Assets","UI","robot.png")
-
-def head(c, cx, cy, r):
-    c.circle(cx, cy, r, hexc("e9f2ff"), OUT, 6); c.circle(cx, cy+4, r*.78, hexc("26406e"))
-    c.circle(cx, cy+6, r*.68, hexc("ffd7b3")); c.ell((cx-r*.68, cy-r*.72, cx+r*.68, cy-r*.05), hexc("6b3e26"))
-    c.circle(cx-r*.26, cy+r*.08, r*.09, OUT); c.circle(cx+r*.26, cy+r*.08, r*.09, OUT)
-    c.line([(cx-r*.28,cy+r*.34),(cx,cy+r*.5),(cx+r*.28,cy+r*.34)], hexc("b3421f"), r*.07)
-    c.ell((cx-r*.55, cy-r*.62, cx-r*.05, cy-r*.28), hexc("ffffff",150))
-
-def gen_astronaut():
-    c = Cv(280, 400)
-    c.rr((190,120,262,250),18,hexc("9aa7b8"),OUT,5)
-    c.rr((70,160,210,320),46,hexc("f4f7fc"),OUT,6)
-    c.rr((90,190,190,250),12,hexc("dfe7f3"),OUT,4)
-    for i,col in enumerate(("e53935","4aa3df","ffc933")): c.circle(110+i*28,214,8,hexc(col),OUT,2)
-    c.line([(80,190),(30,230)], hexc("f4f7fc"), 34); c.line([(200,190),(228,262)], hexc("f4f7fc"), 34)
-    c.circle(30,232,19,hexc("9aa7b8"),OUT,4); c.circle(230,268,19,hexc("9aa7b8"),OUT,4)
-    c.rr((88,300,138,388),18,hexc("f4f7fc"),OUT,5); c.rr((144,300,194,388),18,hexc("f4f7fc"),OUT,5)
-    c.rr((84,366,142,392),10,hexc("e53935"),OUT,4); c.rr((140,366,198,392),10,hexc("e53935"),OUT,4)
-    head(c, 140, 100, 90); save(c.done(), "Assets","UI","astronaut.png")
-    a = Cv(128,128); head(a, 64, 66, 54); save(a.done(), "Assets","UI","avatar.png")
 
 # ------------------------------------------------------------------ BACKGROUNDS
-def vgrad(w, h, top, bot):
-    g = Image.linspace if False else None
-    im = Image.new("RGBA", (w, h)); d = ImageDraw.Draw(im)
-    for y in range(h):
-        t = y/(h-1); d.line([(0,y),(w,y)], fill=tuple(int(top[i]+(bot[i]-top[i])*t) for i in range(3))+(255,))
+def value_noise(px, py, rng, octaves=6, pers=.5):
+    out, amp, tot = np.zeros(px.shape, np.float32), 1.0, 0.0
+    for _ in range(octaves):
+        g = rng.random((256, 256), np.float32)
+        ix, iy = np.floor(px).astype(int), np.floor(py).astype(int)
+        fx, fy = px - ix, py - iy
+        fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+        at = lambda i, j: g[(iy + j) & 255, (ix + i) & 255]
+        out += amp * lerp(lerp(at(0, 0), at(1, 0), fx), lerp(at(0, 1), at(1, 1), fx), fy)
+        tot += amp; amp *= pers; px, py = px * 2.03 + 17.3, py * 2.03 + 9.1
+    return out / tot
+
+
+def finish(rgb, rng):
+    rgb = rgb + rng.normal(0, 1.1, rgb.shape[:2] + (1,))        # dither so dark gradients do not band
+    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
+
+
+def starfield(w, h, rng, n, density=None):
+    im = np.zeros((h, w, 3), np.float32)
+    for _ in range(n):
+        x, y = rng.integers(3, w - 3), rng.integers(3, h - 3)
+        if density is not None and rng.random() > density[y, x]: continue
+        b = 40 + 190 * rng.random() ** 5
+        tint = np.array([[1, .93, .84], [1, 1, 1], [.82, .90, 1]][rng.integers(3)], np.float32)
+        im[y, x] += b * tint
+        if b > 120:
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)): im[y + dy, x + dx] += b * .34 * tint
     return im
 
-def sparkle(d, x, y, r, col):
-    d.polygon([(x,y-r),(x+r*.25,y-r*.25),(x+r,y),(x+r*.25,y+r*.25),(x,y+r),(x-r*.25,y+r*.25),(x-r,y),(x-r*.25,y-r*.25)], fill=col)
+
+def space(w, h, rng, n=2600):
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    neb = value_noise(xx / 420, yy / 420, rng)
+    band = np.exp(-(((yy - h * .30) + (xx - w * .5) * .32) / 260) ** 2)
+    rgb = np.zeros((h, w, 3), np.float32) + np.array([5, 7, 12], np.float32)
+    k = np.clip((neb - .36) * 2.4, 0, 1) * (.22 + .78 * band)
+    rgb += k[..., None] * np.array([20, 27, 44], np.float32)
+    return rgb + starfield(w, h, rng, n, .35 + .65 * band), xx, yy
+
 
 def gen_menu_bg():
-    W, H = 1920, 1080; random.seed(7)
-    im = vgrad(W, H, (22,34,92), (38,28,96))
-    glow = Image.new("RGBA", (W, H), (0,0,0,0)); g = ImageDraw.Draw(glow)
-    g.ellipse([-200,-100,900,700], fill=(120,70,190,70)); g.ellipse([1200,300,2300,1300], fill=(110,60,180,80)); g.ellipse([300,500,1300,1200], fill=(40,90,190,50))
-    im = Image.alpha_composite(im, glow.filter(ImageFilter.GaussianBlur(120)))
-    grid = Image.new("RGBA", (W, H), (0,0,0,0)); gd = ImageDraw.Draw(grid)
-    for x in range(1250, W, 48): gd.line([(x,0),(x,H)], fill=(120,170,255,22), width=1)
-    for y in range(0, H, 48): gd.line([(1250,y),(W,y)], fill=(120,170,255,22), width=1)
-    im = Image.alpha_composite(im, grid)
-    d = ImageDraw.Draw(im)
-    for _ in range(170):
-        x, y = random.randint(0,W), random.randint(0,H-200); r = random.choice([1,1,1,2,2,3]); d.ellipse([x-r,y-r,x+r,y+r], fill=(255,255,255,random.randint(120,230)))
-    for (x,y,r,col) in [(390,200,16,(255,220,120)),(1000,150,13,(160,220,255)),(1640,820,16,(255,230,140)),(1060,640,11,(200,230,255)),(1830,620,12,(255,220,120)),(100,600,14,(160,220,255))]:
-        sparkle(d, x, y, r*1.6, col+(255,))
-    c = Cv(W, H, 2)
-    dashed(c, [(300+ (i)*12, 760 - 150*math.sin(i/30*math.pi)) for i in range(0,31)], hexc("a9c4ff",110), 3)
-    dashed(c, [(1250+i*14, 860 - 70*math.sin(i/28*math.pi)) for i in range(0,29)], hexc("a9c4ff",110), 3)
-    dashed(c, [(1700+i*(-12), 330 - 50*math.sin(i/24*math.pi)) for i in range(0,25)], hexc("a9c4ff",110), 3)
-    # ringed planet
-    c.ell((330,330,520,520), hexc("f0a35e"), hexc("a95b2a"), 5)
-    for i, col in enumerate(("e57a9b","f6c177","e57a9b")): c.line([(342+i*8,380+i*45),(508-i*8,380+i*45)], hexc(col,160), 12)
-    c.ell((220,380,640,470), None, hexc("ffc4e1",230), 12)
-    c.d.pieslice([330*c.S,330*c.S,520*c.S,520*c.S], 0, 180, fill=None)
-    # earth
-    c.circle(1065, 660, 72, hexc("2f78d6"), hexc("1c4f9a"), 5)
-    for (x,y,rx,ry) in [(1040,635,30,22),(1090,690,26,18),(1070,610,18,12)]: c.ell((x-rx,y-ry,x+rx,y+ry), hexc("49b05a"))
-    # moon with a smile
-    c.circle(1685, 235, 78, hexc("d6dbe4"), hexc("8a93a6"), 5)
-    for (x,y,r) in [(1650,205,13),(1720,260,15),(1690,300,9),(1730,205,8)]: c.circle(x,y,r,hexc("b9c0cd"))
-    c.circle(1665,235,6,OUT); c.circle(1710,235,6,OUT); c.line([(1664,260),(1688,272),(1712,260)], OUT, 5)
-    # asteroids
-    for (x,y,r) in [(1040,160,24),(350,1130-250,34),(330,1080,0),(1900-440,1080-160,26)]:
-        if r: c.ell((x-r,y-r*.8,x+r,y+r*.8), hexc("8b8f9e"), OUT, 4)
-    ast = c.done(); im = Image.alpha_composite(im, ast)
-    # moon surface + launch pad
-    g = Cv(W, H, 2)
-    g.poly([(0,1010),(160,950),(420,935),(760,945),(1100,980),(1500,1010),(1920,1030),(1920,1080),(0,1080)], hexc("5e7390"), hexc("9fb3cc"), 5)
-    g.poly([(0,1040),(300,1010),(700,1020),(1200,1050),(1920,1060),(1920,1080),(0,1080)], hexc("3c4d73"))
-    for (x,y,rx,ry) in [(250,1040,120,26),(820,1030,90,18),(1380,1052,110,22)]: g.ell((x-rx,y-ry,x+rx,y+ry), hexc("4a5d80"), hexc("8aa0c0"), 3)
-    g.ell((300,900,780,1010), hexc("8896ad"), OUT, 5); g.ell((330,905,750,985), hexc("b7c2d3"))
-    for i in range(10): g.poly([(330+i*42,985),(372+i*42,985),(392+i*42,1010),(350+i*42,1010)], hexc("e53935" if i%2==0 else "ffc933"))
-    g.ell((330,905,750,985), None, hexc("ffc933"), 4)
-    im = Image.alpha_composite(im, g.done())
-    save(im.convert("RGB"), "Assets","UI","Backgrounds","menu_bg.png")
+    W, H = 1920, 1080
+    rng = np.random.default_rng(21)
+    rgb, xx, yy = space(W, H, rng)
+    cx, cy, R = 1500., 2010., 1250.
+    dx, dy = (xx - cx) / R, (yy - cy) / R
+    r = np.hypot(dx, dy)
+    disc = np.clip((1 - r) * R + .5, 0, 1)
+    nz = np.sqrt(np.maximum(0, 1 - r * r))
+    sun = np.array([.66, -.66, .36]); sun /= np.linalg.norm(sun)
+    day = dx * sun[0] + dy * sun[1] + nz * sun[2]
+    lon, lat = np.arctan2(dx, nz + 1e-4), np.arcsin(np.clip(dy, -1, 1))
+    land = np.clip((value_noise(lon * 5 + 40, lat * 5 + 40, rng, 7) - .53) * 9, 0, 1)
+    warp = value_noise(lon * 6 + 9, lat * 9 + 70, rng, 4)
+    cloud = value_noise(lon * 13 + warp * 1.6 + 100, lat * 24 + warp * 2.0 + 100, rng, 8, .62)
+    cloud = np.clip((cloud - .46) * 3.6, 0, 1) ** 1.3
+    rough = value_noise(lon * 40, lat * 40 + 60, rng, 4)
+    surf = lerp(np.array([12, 38, 74], np.float32), np.array([62, 66, 54], np.float32) * (.6 + .8 * rough[..., None]), land[..., None])
+    surf = lerp(surf, np.array([222, 230, 238], np.float32), cloud[..., None] * .80)
+    lum = np.clip(day * 1.0 + .02, 0, 1) ** 1.25
+    col = surf * lum[..., None]
+    fres = (1 - nz) ** 3.2
+    col += fres[..., None] * np.array([70, 140, 215], np.float32) * np.clip(day + .30, 0, 1)[..., None]
+    city = (value_noise(lon * 90, lat * 90, rng, 3) > .68) * land * (1 - cloud) * np.clip(.02 - day, 0, .12) * 8
+    col += city[..., None] * np.array([210, 150, 80], np.float32)
+    rgb = rgb * (1 - disc[..., None]) + col * disc[..., None]
+    alt = np.maximum(0, (r - 1) * R)
+    side = np.clip((dx * sun[0] + dy * sun[1]) / np.maximum(r, 1e-3) + .12, 0, 1.1)
+    halo = (np.exp(-alt / 9) * 1.0 + np.exp(-alt / 46) * .34) * side * (1 - disc)
+    rgb += halo[..., None] * np.array([96, 170, 250], np.float32)
+    sx, sy = 1960., 560.                                        # sun just out of frame
+    sd = np.hypot(xx - sx, yy - sy)
+    rgb += (np.exp(-sd / 170) * 105 + np.exp(-sd / 620) * 30)[..., None] * np.array([1, .86, .68], np.float32)
+    rgb *= (1 - .62 * np.clip(1 - xx / 900, 0, 1) ** 1.1)[..., None]   # calm area behind the menu
+    save(finish(rgb, rng), "Assets", "UI", "Backgrounds", "menu_bg.png")
+
 
 def gen_workshop_bg():
-    W, H = 1920, 1080; random.seed(11)
-    im = vgrad(W, H, (24,36,86), (52,72,110)); d = ImageDraw.Draw(im)
-    # starry skylight
-    for _ in range(140):
-        x, y = random.randint(0,W), random.randint(0,420); r = random.choice([1,1,2,2,3]); d.ellipse([x-r,y-r,x+r,y+r], fill=(255,255,255,random.randint(110,230)))
-    for (x,y) in [(310,220),(1580,160),(640,90)]: sparkle(d, x, y, 16, (255,220,120,255))
-    c = Cv(W, H, 2)
-    # arched steel ribs
-    for k, off in enumerate((0, 70, 140)):
-        c.d.arc([(150+off)*c.S, (90+off*.6)*c.S, (1770-off)*c.S, (1500)*c.S], 180, 360, fill=hexc("6f86b0" if k else "8aa2cc"), width=int((26-k*6)*c.S))
-    for a in range(200, 345, 16):
-        r = math.radians(a); x0, y0 = 960+810*math.cos(r), 800+710*math.sin(r); x1, y1 = 960+600*math.cos(r), 800+520*math.sin(r)
-        c.line([(x0,y0),(x1,y1)], hexc("6f86b0"), 12)
-    c.rr((0,780,1920,1080), 0, hexc("8d9bb5"))
-    for x in range(-200, 2200, 160): c.line([(x,860),(x*1.35-340,1080)], hexc("7a88a4"), 3)
-    for y in (880, 940, 1010): c.line([(0,y),(1920,y)], hexc("7a88a4"), 3)
-    # blueprint board
-    c.rr((738,171,1737,806), 40, hexc("2a63b0"), hexc("8fb4e8"), 6)
-    im = Image.alpha_composite(im, c.done())
-    bp = Image.new("RGBA", (W, H), (0,0,0,0)); b = ImageDraw.Draw(bp)
-    for x in range(740, 1737, 36): b.line([(x,176),(x,800)], fill=(160,200,255,40), width=1)
-    for y in range(176, 800, 36): b.line([(740,y),(1735,y)], fill=(160,200,255,40), width=1)
-    for x in (900, 1235, 1570): b.line([(x,200),(x,790)], fill=(255,200,60,150), width=2)
-    for y in (300, 545): b.line([(760,y),(1715,y)], fill=(255,200,60,120), width=2)
-    im = Image.alpha_composite(im, bp)
-    c = Cv(W, H, 2)
-    # lamps
-    for (x,y,rot) in [(1260,0,0)]: pass
-    # launch pad
-    c.poly([(960,870),(1510,870),(1580,960),(890,960)], hexc("9aa7bd"), OUT, 5)
-    c.ell((1040,880,1430,940), hexc("6c788d"), hexc("ffc933"), 5)
-    c.poly([(930,960),(1540,960),(1560,1010),(910,1010)], hexc("2b2f3a"))
-    for i in range(14): c.poly([(930+i*44,960),(956+i*44,960),(944+i*44,1010),(918+i*44,1010)], hexc("ffc933"))
-    # robot arms
-    for sgn, base in ((-1, 880), (1, 1590)):
-        j1 = (base, 1010); j2 = (base+sgn*(-40), 900); j3 = (base+sgn*(-150), 730 if sgn==-1 else 740)
-        c.line([j1,j2], hexc("f2b134"), 46); c.line([j2,j3], hexc("f2b134"), 38)
-        for (x,y,r) in (j1+(34,), j2+(28,), j3+(24,)): c.circle(x,y,r,hexc("8896ad"),OUT,5)
-        c.line([j3, (j3[0]+sgn*-60, j3[1]-40)], hexc("8896ad"), 12); c.line([j3, (j3[0]+sgn*-70, j3[1]+20)], hexc("8896ad"), 12)
-    # pegboards and tools
-    for x0 in (30, 1780):
-        pass
-    c.rr((1790,640,1900,860), 8, hexc("97a4bb"), OUT, 4)
-    for i,x in enumerate((1815,1850,1880)): c.line([(x,665),(x,800-i*20)], hexc("cfd8e6"), 10)
-    c.rr((1790,880,1900,990), 6, hexc("b5834f"), OUT, 4)
-    im = Image.alpha_composite(im, c.done())
-    save(im.convert("RGB"), "Assets","UI","Backgrounds","workshop_bg.png")
+    W, H = 1920, 1080
+    rng = np.random.default_rng(11)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    rgb = np.zeros((H, W, 3), np.float32) + np.array([12, 16, 23], np.float32)
+    rgb += (np.exp(-((xx - 1280) / 760) ** 2 - ((yy - 380) / 520) ** 2) * 1.0)[..., None] * np.array([16, 23, 33], np.float32)
+    im = Image.new("L", (W, H), 0); d = ImageDraw.Draw(im)      # out-of-focus hangar trusses
+    for x in range(-60, W + 120, 240):
+        d.line([(x, 0), (x, H)], fill=120, width=14)
+        for y in range(-40, H, 160): d.line([(x, y), (x + 240, y + 160)], fill=56, width=6); d.line([(x + 240, y), (x, y + 160)], fill=56, width=6)
+    tr = np.asarray(im.filter(ImageFilter.GaussianBlur(7)), np.float32) / 255
+    rgb += tr[..., None] * np.array([9, 12, 17], np.float32)
+    save(finish(rgb, rng), "Assets", "UI", "Backgrounds", "workshop_bg.png")
+
+
+def gen_bay(w=1204, h=820, cx=470, floor=742):
+    """Assembly bay: drafting grid, work light and turntable. Lives inside the bay node, so it always
+    lines up with the rocket whatever the window shape. cx/floor match RocketAnchor in build_scenes.gd."""
+    rng = np.random.default_rng(4)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    rgb = np.zeros((h, w, 3), np.float32) + np.array([11, 17, 27], np.float32)
+    rgb += np.exp(-((xx - cx) / 330) ** 2 - ((yy - 380) / 400) ** 2)[..., None] * np.array([27, 42, 60], np.float32)
+    for step, al in ((20, 5), (100, 13)):
+        g = (((xx - cx) % step) < 1) | (((yy - floor) % step) < 1)
+        rgb += (g * al)[..., None] * np.array([.62, .86, 1.0], np.float32)
+    cone = np.clip(1 - np.abs(xx - cx) / (60 + yy * .42), 0, 1) ** 1.4 * np.clip(1 - yy / 900, 0, 1)
+    rgb += cone[..., None] * np.array([17, 22, 27], np.float32)
+    e = np.hypot((xx - cx) / 300, (yy - floor - 8) / 40)
+    top = np.clip((1 - e) * 60, 0, 1)
+    rgb = lerp(rgb, (np.array([46, 56, 69], np.float32) * (1.0 + .5 * (xx - cx) / 300)[..., None]), top[..., None])
+    side = ((np.hypot((xx - cx) / 300, (yy - floor - 26) / 40) < 1) & (e >= 1) & (yy > floor)).astype(np.float32)
+    rgb = lerp(rgb, np.array([20, 25, 33], np.float32), side[..., None])
+    for rr, c in ((.985, (120, 138, 160)), (.72, (242, 178, 76))):
+        rgb += (np.exp(-((e - rr) / .008) ** 2) * .55)[..., None] * np.array(c, np.float32)
+    sh = np.exp(-((xx - cx + 14) / 120) ** 2 - ((yy - floor - 6) / 15) ** 2) * top
+    rgb *= (1 - .72 * sh)[..., None]
+    im = finish(rgb, rng); d = ImageDraw.Draw(im)
+    f = ImageFont.truetype(P("Assets", "UI", "Fonts", "BarlowCondensed-Medium.ttf"), 17)
+    px_m = 644 / 5.0                                # rocket is 5 m tall, 644 px on screen
+    for i in range(0, 51):                                      # height scale
+        y = floor - i * px_m / 10
+        d.line([(40, y), (40 + (18 if i % 10 == 0 else 10 if i % 5 == 0 else 6), y)], fill=(110, 132, 158), width=1)
+        if i % 10 == 0: d.text((64, y - 11), "%d m" % (i // 10), font=f, fill=(128, 148, 172))
+    save(im, "Assets", "UI", "Backgrounds", "bay_bg.png")
+
 
 def gen_flight_bg():
-    random.seed(3); im = vgrad(1920,1080,(8,12,40),(30,18,80)); d = ImageDraw.Draw(im)
-    for _ in range(260): x,y=random.randint(0,1920),random.randint(0,1080); r=random.choice([1,1,2,3]); d.ellipse([x-r,y-r,x+r,y+r],fill=(255,255,255,200))
-    save(im.convert("RGB"), "Assets","UI","Backgrounds","flight_bg.png")
+    rng = np.random.default_rng(3)
+    save(finish(space(1920, 1080, rng)[0], rng), "Assets", "UI", "Backgrounds", "flight_bg.png")
+
+
+def gen_ghost():
+    im = Image.new("L", (520 * 4, 800 * 4), 0); d = ImageDraw.Draw(im)
+    def dash(pts, on=11, off=8):
+        pos = 0.
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            L, t = math.hypot(x1 - x0, y1 - y0), 0.
+            while t < L:
+                st = min(.5, L - t) + 1e-3
+                if pos % (on + off) < on:
+                    d.line([((x0 + (x1 - x0) * t / L) * 4, (y0 + (y1 - y0) * t / L) * 4), ((x0 + (x1 - x0) * min(1, (t + st) / L)) * 4, (y0 + (y1 - y0) * min(1, (t + st) / L)) * 4)], fill=255, width=8)
+                t += st; pos += st
+    cx, cy = 260, 400
+    hw = lambda y: 150 * math.sqrt(1 - (1 - y / 200) ** 2) ** 1.12
+    dash([(cx - hw(y), cy - 390 + y) for y in range(200, -1, -4)] + [(cx + hw(y), cy - 390 + y) for y in range(0, 201, 4)])
+    dash([(cx - 150, cy - 190), (cx - 150, cy + 190), (cx + 150, cy + 190), (cx + 150, cy - 190), (cx - 150, cy - 190)])
+    for s in (-1, 1):
+        dash([(cx + s * 150, cy + 60), (cx + s * 200, cy + 150), (cx + s * 214, cy + 245), (cx + s * 150, cy + 222)])
+        dash([(cx + s * 62 - 24, cy + 196), (cx + s * 62 - 61, cy + 306), (cx + s * 62 + 61, cy + 306), (cx + s * 62 + 24, cy + 196)])
+    im = im.resize((520, 800), Image.LANCZOS)
+    out = Image.new("RGBA", im.size, (126, 198, 232, 0)); out.putalpha(im.point(lambda v: int(v * .8)))
+    save(out, "Assets", "UI", "ghost.png")
+
 
 if __name__ == "__main__":
-    gen_parts(); gen_ghost(); gen_icons(); gen_robot(); gen_astronaut(); gen_menu_bg(); gen_workshop_bg(); gen_flight_bg()
+    gen_parts(); gen_ghost(); gen_icons(); gen_menu_bg(); gen_workshop_bg(); gen_bay(); gen_flight_bg()
     print("art done")

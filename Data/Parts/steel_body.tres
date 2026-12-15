@@ -7,7 +7,7 @@
 [resource]
 script = ExtResource("1")
 id = &"steel_body"
-display_name = "Steel"
+display_name = "Stainless"
 category = 1
 icon = ExtResource("2")
 sprite = ExtResource("3")

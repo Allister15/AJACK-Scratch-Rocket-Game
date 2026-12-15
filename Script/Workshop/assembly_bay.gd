@@ -25,7 +25,7 @@ func _can_drop_data(_at: Vector2, data: Variant) -> bool:
 	var zone: Control = zones[part.category]
 	var ok := auto_snap or zone.get_global_rect().has_point(get_global_mouse_position())
 	_clear_highlight()
-	zone.modulate = Color(0.4, 1.0, 0.5, 0.7) if ok else Color(1.0, 0.4, 0.4, 0.5)
+	zone.modulate = Color(0.40, 0.81, 0.93, 0.8) if ok else Color(0.91, 0.42, 0.37, 0.7)
 	return ok
 
 func _drop_data(_at: Vector2, data: Variant) -> void:

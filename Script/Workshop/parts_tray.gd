@@ -1,7 +1,7 @@
 class_name PartsTray extends PanelContainer
 
 signal category_changed(cat: PartData.Category)
-signal hint_requested(text: String)   # robot speech bubble
+signal hint_requested(text: String)   # shown in the guidance line
 
 const CARD_SCENE := preload("res://Scene/Workshop/part_card.tscn")
 
@@ -43,12 +43,12 @@ func show_category(cat: PartData.Category) -> void:
 		card.setup(p)
 		card.buy_requested.connect(_on_buy_requested)
 		card.locked_tapped.connect(func(part: PartData):
-			hint_requested.emit("Reach level %d to unlock this!" % part.unlock_level))
+			hint_requested.emit("This part unlocks at level %d." % part.unlock_level))
 	category_changed.emit(cat)
 
 func _on_buy_requested(p: PartData) -> void:
 	if GameState.stars < p.star_cost:
-		hint_requested.emit("You need %d more stars!" % (p.star_cost - GameState.stars))
+		hint_requested.emit("You need %d more stars for this part." % (p.star_cost - GameState.stars))
 		return
 	_pending = p
 	buy_dialog.dialog_text = "Buy this part for %d stars?" % p.star_cost
@@ -56,4 +56,4 @@ func _on_buy_requested(p: PartData) -> void:
 
 func _on_buy_confirmed() -> void:
 	if _pending and GameState.try_buy(_pending):
-		hint_requested.emit("New part unlocked! Drag it in!")
+		hint_requested.emit("Part unlocked. Drag it into the bay.")

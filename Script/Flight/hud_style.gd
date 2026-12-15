@@ -21,7 +21,10 @@ static func ui_font() -> Font:
 	if _ui_font == null:
 		var f := SystemFont.new()
 		f.font_names = PackedStringArray(["Segoe UI", "Inter", "Roboto", "Helvetica Neue", "Arial", "DejaVu Sans"])
-		_ui_font = f
+		var v := FontVariation.new()   # same typeface as the menus; system fonts fill in symbols such as Δ
+		v.base_font = load("res://Assets/UI/Fonts/Barlow-Medium.ttf")
+		v.fallbacks = [f] as Array[Font]
+		_ui_font = v
 	return _ui_font
 
 

@@ -7,7 +7,7 @@
 [resource]
 script = ExtResource("1")
 id = &"mini_planet"
-display_name = "Planet"
+display_name = "Planet Patch"
 category = 4
 icon = ExtResource("2")
 sprite = ExtResource("3")

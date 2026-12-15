@@ -6,9 +6,7 @@ signal locked_tapped(part: PartData)
 
 @onready var icon: TextureRect = %Icon
 @onready var name_label: Label = %NameLabel
-@onready var owned_star: Control = %OwnedStar
-@onready var lock_overlay: Control = %LockOverlay    # "LOCKED" tag + dark tint
-@onready var mystery_mark: Control = %MysteryMark    # the big "?"
+@onready var owned_label: Control = %OwnedLabel
 @onready var padlock: Control = %Padlock
 @onready var price_box: Control = %PriceBox
 @onready var price_label: Label = %PriceLabel
@@ -24,6 +22,8 @@ func setup(p: PartData) -> void:
 
 func _ready() -> void:
 	# Child controls must IGNORE the mouse so this card receives drag + taps.
+	mouse_entered.connect(func(): theme_type_variation = &"CardHover")
+	mouse_exited.connect(func(): theme_type_variation = &"Card")
 	GameState.stars_changed.connect(_on_state_changed)
 	GameState.level_changed.connect(_on_state_changed)
 	GameState.part_unlocked.connect(_on_state_changed)
@@ -46,18 +46,16 @@ func refresh() -> void:
 	state = GameState.get_part_state(part)
 	var owned := state == PartData.State.OWNED
 	icon.texture = part.icon
-	icon.modulate = Color.WHITE if owned else Color(0.04, 0.09, 0.2)  # silhouette
+	icon.modulate = Color.WHITE if owned else Color(0.5, 0.56, 0.66, 0.4)  # dimmed
 	name_label.text = part.display_name
-	name_label.visible = owned
-	owned_star.visible = owned
-	lock_overlay.visible = not owned
-	mystery_mark.visible = state == PartData.State.BUYABLE
-	padlock.visible = state == PartData.State.LEVEL_LOCKED
+	name_label.modulate.a = 1.0 if owned else 0.7
+	owned_label.visible = owned
+	padlock.visible = not owned
 	price_box.visible = state == PartData.State.BUYABLE
 	price_label.text = str(part.star_cost)
 	price_label.modulate = Color.WHITE if GameState.stars >= part.star_cost else Color("ff6b6b")
 	level_label.visible = state == PartData.State.LEVEL_LOCKED
-	level_label.text = "LV. %d UNLOCK" % part.unlock_level
+	level_label.text = "Unlocks at level %d" % part.unlock_level
 	mouse_default_cursor_shape = Control.CURSOR_DRAG if owned else Control.CURSOR_POINTING_HAND
 
 # Built-in Godot drag and drop: returning data starts a drag.
@@ -84,7 +82,5 @@ func _gui_input(event: InputEvent) -> void:
 				buy_requested.emit(part)
 			PartData.State.LEVEL_LOCKED:
 				locked_tapped.emit(part)
-				var t := create_tween()
-				t.tween_property(self, "rotation_degrees", -2.0, 0.05)
-				t.tween_property(self, "rotation_degrees", 2.0, 0.05)
-				t.tween_property(self, "rotation_degrees", 0.0, 0.05)
+				padlock.modulate = Color(2.0, 0.9, 0.8)
+				create_tween().tween_property(padlock, "modulate", Color.WHITE, 0.45)
