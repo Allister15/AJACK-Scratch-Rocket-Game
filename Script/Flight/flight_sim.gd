@@ -6,8 +6,8 @@ extends RocketEngine
 ## `angle` 90 deg = nose up, `throttle` 0..1, `throttle_on`, `turn_input` -1 left / +1 right,
 ## thrust acceleration up to MAX_THRUST_ACCEL. What changes:
 ##   - position / velocity (x, y, vx, vy) are in an Earth-centred inertial frame, in metres, 64-bit
-##   - gravity is real (Earth + Moon), atmospheric drag follows the Earth atmosphere in solar_system.json
-##   - fuel, derived stages, staging, contact / landing checks and time warp are added
+##   - gravity is real (Earth + destination), atmospheric drag follows the atmospheres in solar_system.json
+##   - fuel, derived stages, staging, parachute, contact / landing checks and time warp are added
 ## Thrust is a constant acceleration per stage (the original engine has no mass model); see CHANGELOG.
 
 signal flight_event(id: StringName, data: Dictionary)
@@ -23,10 +23,24 @@ const SEPARATION_KICK: float = 0.7       ## m/s, remaining rocket moves the othe
 const LAND_MAX_VERT: float = 5.0         ## m/s
 const LAND_MAX_HORIZ: float = 3.0        ## m/s
 const LAND_MAX_TILT_DEG: float = 12.0
+const LAND_MAX_TILT_CHUTE_DEG: float = 20.0   ## the open parachute holds the rocket up on slopes
 const LOW_FUEL_FRACTION: float = 0.15
 const TRAIL_INTERVAL: float = 15.0       ## s of sim time between breadcrumbs
 const MAX_DEBRIS: int = 4
-const WARP_MIN_ALT_MOON: float = 6000.0
+const WARP_MIN_ALT_DEST: float = 6000.0
+const WARP_APPROACH_S: float = 75.0      ## s before reaching the destination at which time warp stops
+
+## Parachute. It works at every destination, including the airless Moon: a deliberate gameplay
+## choice. It pulls towards a target fall speed that shrinks with altitude, so it bites gradually and
+## always ends at CHUTE_TOUCH_SPEED, under LAND_MAX_VERT.
+const CHUTE_MAX_SPEED: float = 420.0     ## m/s, faster than this and it cannot open
+const CHUTE_MAX_ALT: float = 10000.0     ## m
+const CHUTE_TOUCH_SPEED: float = 3.5     ## m/s, target fall speed at ground level
+const CHUTE_ALT_GAIN: float = 0.12       ## extra target speed per metre of altitude
+const CHUTE_PULL: float = 9.8            ## m/s^2, pull when falling at exactly the target speed
+const CHUTE_MAX_DECEL: float = 120.0     ## m/s^2
+const CHUTE_OPEN_TIME: float = 0.4       ## s
+const CHUTE_UPRIGHT_RATE: float = 2.5    ## 1/s, how fast the rocket swings upright under it
 
 var world: FlightWorld
 var spec: RocketSpec
@@ -47,6 +61,8 @@ var landing_report: Dictionary = {}
 var mission_complete: bool = false
 var debris: Array[FlightDebris] = []
 var graveyard: Array[FlightDebris] = []  ## removed debris; the scene frees their nodes
+var chute_open: bool = false
+var chute_inflation: float = 0.0         ## 0..1, opening progress
 var trail: PackedFloat64Array = PackedFloat64Array()
 
 # --- telemetry (refreshed once per frame) ---
@@ -68,10 +84,11 @@ var orbit_period: float = 0.0
 var tilt_rad: float = 0.0                ## rocket axis vs local up, positive = leaning right
 var prograde_rad: float = 0.0
 var has_prograde: bool = false
-var moon_surface_dist: float = 0.0
-var moon_lead_deg: float = 0.0
+var dest_surface_dist: float = 0.0
+var aim_rad: float = 0.0                 ## where to steer for the destination, vs local up
+var dest_lead_deg: float = 0.0
 var ideal_lead_deg: float = 0.0
-var orbit_dir_matches_moon: bool = true
+var orbit_dir_matches_dest: bool = true
 var thrust_now: float = 0.0              ## engine acceleration right now (m/s^2)
 
 var _ax: float = 0.0
@@ -211,6 +228,10 @@ func warp_blocked_reason() -> String:
 		return "Vehicle is not in flight"
 	if engine_can_fire():
 		return "Engine is firing"
+	if chute_open:
+		return "Parachute is open"
+	if _approaching_dest():
+		return "Too close to %s" % world.dest_name
 	if _too_low_for_warp():
 		return "Altitude too low for time warp"
 	return ""
@@ -222,7 +243,104 @@ func _too_low_for_warp() -> bool:
 		return true
 	var dx: float = x - world.mx
 	var dy: float = y - world.my
-	return sqrt(dx * dx + dy * dy) - world.moon_radius < WARP_MIN_ALT_MOON
+	var floor_alt: float = maxf(WARP_MIN_ALT_DEST, world.dest_atmo_height * 1.05)
+	return sqrt(dx * dx + dy * dy) - world.dest_radius < floor_alt
+
+
+## Falling towards the destination and nearly there: hand control back in time to brake.
+func _approaching_dest() -> bool:
+	var dx: float = x - world.mx
+	var dy: float = y - world.my
+	var d: float = sqrt(dx * dx + dy * dy)
+	if d > world.dest_soi:
+		return false
+	var closing: float = -((vx - world.mvx) * dx + (vy - world.mvy) * dy) / d
+	var need: float = maxf(closing * WARP_APPROACH_S, brake_distance() + closing * 15.0)
+	return closing > 0.0 and d - world.dest_radius < need
+
+
+## Distance needed to slow from the current speed to a safe parachute speed. Uses the final stage's
+## engine (the weakest), because the booster may run dry halfway through the burn. 0 = no burn needed.
+func brake_distance() -> float:
+	if world.dest_aerobrakes():
+		return 0.0
+	var wanted: float = CHUTE_MAX_SPEED * 0.6
+	if speed <= wanted:
+		return 0.0
+	var gravity: float = world.dest_gm / (world.dest_radius * world.dest_radius)
+	var net: float = maxf(_stage(spec.stages.size() - 1).accel - gravity, 1.0)
+	return (speed * speed - wanted * wanted) / (2.0 * net) * 1.2 + 3000.0
+
+
+func should_brake() -> bool:
+	return state == State.FLYING and ref_body == world.dest_id and v_vert < 0.0 \
+		and speed > CHUTE_MAX_SPEED * 0.6 and alt < brake_distance()
+
+
+# ------------------------------------------------------------------ parachute
+
+## Empty string = it can be deployed right now.
+func chute_blocked_reason() -> String:
+	if state != State.FLYING:
+		return "Only works in flight"
+	if v_vert >= 0.0:
+		return "Deploy it while descending"
+	if alt > CHUTE_MAX_ALT:
+		return "Too high: deploy below %.0f km" % (CHUTE_MAX_ALT / 1000.0)
+	if speed > CHUTE_MAX_SPEED:
+		return "Too fast: slow below %.0f m/s" % CHUTE_MAX_SPEED
+	return ""
+
+
+## Deploy the parachute, or release it once fully open. It is repacked, so it can be used again.
+func toggle_chute() -> void:
+	if chute_open:
+		if chute_inflation >= 1.0:
+			_stow_chute()
+			flight_event.emit(&"chute_released", {})
+		return
+	var why: String = chute_blocked_reason()
+	if why != "":
+		flight_event.emit(&"chute_denied", {"reason": why})
+		return
+	cancel_warp("Parachute deployed")
+	chute_open = true
+	flight_event.emit(&"chute_deployed", {})
+
+
+func _stow_chute() -> void:
+	chute_open = false
+	chute_inflation = 0.0
+
+
+## Parachute drag on the velocity relative to the ground, plus the swing to upright.
+## Solved implicitly, so it stays stable however fast the rocket is falling.
+func _apply_chute(h: float) -> void:
+	chute_inflation = minf(chute_inflation + h / CHUTE_OPEN_TIME, 1.0)
+	var rx: float = x
+	var ry: float = y
+	var gvx: float = 0.0   # ground velocity here
+	var gvy: float = 0.0
+	var surf: float = world.earth_radius
+	if ref_body == world.dest_id:
+		rx = x - world.mx
+		ry = y - world.my
+		gvx = world.mvx - world.dest_rate * ry
+		gvy = world.mvy + world.dest_rate * rx
+		surf = world.dest_surface_radius(atan2(ry, rx), t)
+	var height: float = maxf(sqrt(rx * rx + ry * ry) - surf - half_height, 0.0)
+	var rvx: float = vx - gvx
+	var rvy: float = vy - gvy
+	var v: float = sqrt(rvx * rvx + rvy * rvy)
+	if v > 0.001:
+		var target: float = CHUTE_TOUCH_SPEED + CHUTE_ALT_GAIN * height
+		var k: float = CHUTE_PULL * chute_inflation / (target * target)
+		var dv: float = minf(v - v / (1.0 + k * v * h), CHUTE_MAX_DECEL * h)
+		vx -= rvx / v * dv
+		vy -= rvy / v * dv
+		accel_proper += dv / h
+	var lean: float = wrapf(atan2(ry, rx) - angle, -PI, PI)
+	angle = wrapf(angle + lean * minf(CHUTE_UPRIGHT_RATE * chute_inflation * h, 1.0), -PI, PI)
 
 
 # ------------------------------------------------------------------ stepping
@@ -246,6 +364,9 @@ func step(dt: float) -> void:
 			if engine_can_fire():
 				cancel_warp("Engine ignition")
 				break
+			if _approaching_dest():
+				cancel_warp("Approaching %s: prepare to brake" % world.dest_name)
+				break
 			if _too_low_for_warp():
 				cancel_warp("Low altitude")
 				break
@@ -261,9 +382,9 @@ func _choose_step(remaining: float) -> float:
 	var dx: float = x - world.mx
 	var dy: float = y - world.my
 	var dm: float = sqrt(dx * dx + dy * dy)
-	var tau: float = minf(sqrt(re * re * re / world.earth_gm), sqrt(dm * dm * dm / world.moon_gm))
+	var tau: float = minf(sqrt(re * re * re / world.earth_gm), sqrt(dm * dm * dm / world.dest_gm))
 	var h: float = 0.02 * tau
-	var alt_min: float = minf(re - world.earth_radius, dm - world.moon_radius)
+	var alt_min: float = minf(re - world.earth_radius, dm - world.dest_radius)
 	var spd: float = sqrt(vx * vx + vy * vy)
 	h = minf(h, maxf(0.05, alt_min / (spd + 20.0) * 0.2))
 	h = minf(maxf(h, 0.02), 600.0)
@@ -281,14 +402,9 @@ func _eval_accel(px: float, py: float, pvx: float, pvy: float, tx: float, ty: fl
 	world.compute_gravity(px, py)
 	_gx = world.gx
 	_gy = world.gy
-	_ax = _gx + tx
-	_ay = _gy + ty
-	var alt_e: float = sqrt(px * px + py * py) - world.earth_radius
-	var rho: float = world.air_density(alt_e)
-	if rho > 0.0:
-		var k: float = DRAG_K * rho / world.earth_rho0 * sqrt(pvx * pvx + pvy * pvy)
-		_ax -= k * pvx
-		_ay -= k * pvy
+	world.compute_drag(px, py, pvx, pvy, DRAG_K)
+	_ax = _gx + tx + world.drag_x
+	_ay = _gy + ty + world.drag_y
 
 
 func _flying_step(h_in: float) -> float:
@@ -320,6 +436,8 @@ func _flying_step(h_in: float) -> float:
 	var pay: float = _ay - _gy
 	accel_proper = sqrt(pax * pax + pay * pay)
 	t += h
+	if chute_open:
+		_apply_chute(h)
 	if launched:
 		met += h
 
@@ -343,8 +461,8 @@ func _grounded_step(h: float) -> float:
 		thrust_now = thrust_a
 		world.set_time(t)
 		_place_on_surface()
-		var rx: float = x - (world.mx if landed_on == &"moon" else 0.0)
-		var ry: float = y - (world.my if landed_on == &"moon" else 0.0)
+		var rx: float = x - (world.mx if landed_on == world.dest_id else 0.0)
+		var ry: float = y - (world.my if landed_on == world.dest_id else 0.0)
 		var r: float = maxf(sqrt(rx * rx + ry * ry), 1.0)
 		var upx: float = rx / r
 		var upy: float = ry / r
@@ -369,16 +487,16 @@ func _grounded_step(h: float) -> float:
 	if launched:
 		met += h
 	if state != State.FLYING:
-		if landed_on == &"moon":
-			# tidally locked surface turns with the Moon: keep the rocket's attitude fixed to the ground
-			angle = wrapf(angle + world.moon_rate * h, -PI, PI)
+		if landed_on == world.dest_id:
+			# tidally locked surface turns with the body: keep the rocket's attitude fixed to the ground
+			angle = wrapf(angle + world.dest_rate * h, -PI, PI)
 		_place_on_surface()
 	_step_debris(h)
 	_record_trail()
 	return h
 
 
-## Pin the rocket to the surface it rests on (Earth: fixed; Moon: carried along by the Moon).
+## Pin the rocket to the surface it rests on (Earth: fixed; destination: carried along by it).
 func _place_on_surface() -> void:
 	world.set_time(t)
 	if landed_on == &"earth":
@@ -388,14 +506,14 @@ func _place_on_surface() -> void:
 		vx = 0.0
 		vy = 0.0
 	else:
-		var theta: float = landed_beta + world.moon_rate * t
-		var r: float = world.moon_surface_radius(theta, t) + half_height
+		var theta: float = landed_beta + world.dest_rate * t
+		var r: float = world.dest_surface_radius(theta, t) + half_height
 		var c: float = cos(theta)
 		var s: float = sin(theta)
 		x = world.mx + r * c
 		y = world.my + r * s
-		vx = world.mvx - world.moon_rate * r * s
-		vy = world.mvy + world.moon_rate * r * c
+		vx = world.mvx - world.dest_rate * r * s
+		vy = world.mvy + world.dest_rate * r * c
 
 
 func _step_debris(h: float) -> void:
@@ -433,9 +551,9 @@ func _check_contact() -> void:
 	var dx: float = x - world.mx
 	var dy: float = y - world.my
 	var dm: float = sqrt(dx * dx + dy * dy)
-	if dm < world.moon_radius + 600.0:
-		if dm - world.moon_surface_radius(atan2(dy, dx), t) <= half_height:
-			_touch(&"moon")
+	if dm < world.dest_radius + 600.0:
+		if dm - world.dest_surface_radius(atan2(dy, dx), t) <= half_height:
+			_touch(world.dest_id)
 
 
 func _touch(body: StringName) -> void:
@@ -444,13 +562,13 @@ func _touch(body: StringName) -> void:
 	var rvx: float = vx
 	var rvy: float = vy
 	var slope: float = 0.0
-	if body == &"moon":
+	if body == world.dest_id:
 		rx = x - world.mx
 		ry = y - world.my
 		# velocity relative to the (rotating, tidally locked) surface
-		rvx = vx - (world.mvx - world.moon_rate * ry)
-		rvy = vy - (world.mvy + world.moon_rate * rx)
-		slope = world.moon_surface_slope(atan2(ry, rx), t)
+		rvx = vx - (world.mvx - world.dest_rate * ry)
+		rvy = vy - (world.mvy + world.dest_rate * rx)
+		slope = world.dest_surface_slope(atan2(ry, rx), t)
 	var r: float = maxf(sqrt(rx * rx + ry * ry), 1.0)
 	var ur_x: float = rx / r
 	var ur_y: float = ry / r
@@ -473,13 +591,14 @@ func _touch(body: StringName) -> void:
 		reasons.append("Vertical speed %.1f m/s (limit %.1f m/s)" % [impact_v, LAND_MAX_VERT])
 	if absf(v_tan) > LAND_MAX_HORIZ:
 		reasons.append("Horizontal speed %.1f m/s (limit %.1f m/s)" % [absf(v_tan), LAND_MAX_HORIZ])
-	if tilt_deg > LAND_MAX_TILT_DEG:
-		reasons.append("Tilt %.1f° from the surface normal (limit %.0f°)" % [tilt_deg, LAND_MAX_TILT_DEG])
+	var tilt_limit: float = LAND_MAX_TILT_CHUTE_DEG if chute_open else LAND_MAX_TILT_DEG
+	if tilt_deg > tilt_limit:
+		reasons.append("Tilt %.1f° from the surface normal (limit %.0f°)" % [tilt_deg, tilt_limit])
 
 	var site_dist: float = -1.0
-	if body == &"moon":
-		var dtheta: float = absf(wrapf(atan2(ry, rx) - world.moon_site_theta(t), -PI, PI))
-		site_dist = dtheta * world.moon_radius
+	if body == world.dest_id:
+		var dtheta: float = absf(wrapf(atan2(ry, rx) - world.dest_site_theta(t), -PI, PI))
+		site_dist = dtheta * world.dest_radius
 	var total_fuel: float = 0.0
 	var total_max: float = 0.0
 	for i in range(fuel.size()):
@@ -489,19 +608,20 @@ func _touch(body: StringName) -> void:
 		"ok": reasons.is_empty(), "body": body, "v_vert": impact_v, "v_horiz": absf(v_tan),
 		"tilt_deg": tilt_deg, "reasons": reasons, "met": met, "site_dist": site_dist,
 		"fuel_pct": total_fuel / maxf(total_max, 0.001), "dv_left": delta_v_remaining(),
-		"stage": stage_index + 1,
+		"stage": stage_index + 1, "chute": chute_open,
 	}
+	_stow_chute()
 	landed_on = body
-	landed_beta = atan2(ry, rx) if body == &"earth" else atan2(ry, rx) - world.moon_rate * t
+	landed_beta = atan2(ry, rx) if body == &"earth" else atan2(ry, rx) - world.dest_rate * t
 	throttle_on = false
 	_shutdown_reason = "TOUCHDOWN"
 	cancel_warp("Touchdown")
 	if reasons.is_empty():
 		state = State.LANDED
 		_place_on_surface()
-		if body == &"moon":
+		if body == world.dest_id:
 			mission_complete = true
-			flight_event.emit(&"moon_landing_success", landing_report)
+			flight_event.emit(&"dest_landing_success", landing_report)
 		else:
 			flight_event.emit(&"touchdown", landing_report)
 	else:
@@ -518,7 +638,7 @@ func refresh_telemetry() -> void:
 	var dxm: float = x - world.mx
 	var dym: float = y - world.my
 	var rm: float = sqrt(dxm * dxm + dym * dym)
-	moon_surface_dist = rm - world.moon_radius
+	dest_surface_dist = rm - world.dest_radius
 	var rx: float = x
 	var ry: float = y
 	var rvx: float = vx
@@ -528,17 +648,17 @@ func refresh_telemetry() -> void:
 	var mu: float = world.earth_gm
 	var radius: float = world.earth_radius
 	var surf: float = world.earth_radius
-	if rm < world.moon_soi:
-		ref_body = &"moon"
+	if rm < world.dest_soi:
+		ref_body = world.dest_id
 		rx = dxm
 		ry = dym
 		rvx = vx - world.mvx
 		rvy = vy - world.mvy
-		svx = rvx + world.moon_rate * ry
-		svy = rvy - world.moon_rate * rx
-		mu = world.moon_gm
-		radius = world.moon_radius
-		surf = world.moon_surface_radius(atan2(ry, rx), t)
+		svx = rvx + world.dest_rate * ry
+		svy = rvy - world.dest_rate * rx
+		mu = world.dest_gm
+		radius = world.dest_radius
+		surf = world.dest_surface_radius(atan2(ry, rx), t)
 	else:
 		ref_body = &"earth"
 	var r: float = maxf(sqrt(rx * rx + ry * ry), 1.0)
@@ -567,9 +687,8 @@ func refresh_telemetry() -> void:
 		orbit_period = 0.0
 
 	var alt_e: float = sqrt(x * x + y * y) - world.earth_radius
-	air_rho = world.air_density(alt_e)
-	var vs2: float = vx * vx + vy * vy
-	dyn_q = 0.5 * air_rho * vs2
+	air_rho = maxf(world.air_density(alt_e), world.dest_air_density(dest_surface_dist))
+	dyn_q = 0.5 * air_rho * speed * speed
 
 	var ax: float = cos(angle)
 	var ay: float = sin(angle)
@@ -578,19 +697,26 @@ func refresh_telemetry() -> void:
 	if has_prograde:
 		prograde_rad = atan2(svx * uy - svy * ux, svx * ux + svy * uy)
 
-	# Earth-Moon transfer geometry (only meaningful while Earth is the reference body)
+	# steering aim: where the destination will be by the time the rocket can get there
+	world.set_time(t + maxf(dest_surface_dist, 0.0) / maxf(speed, 1500.0))
+	var tx: float = world.mx - x
+	var ty: float = world.my - y
+	aim_rad = atan2(tx * uy - ty * ux, tx * ux + ty * uy)
+	world.set_time(t)
+
+	# Earth-destination transfer geometry (only meaningful while Earth is the reference body)
 	var re: float = sqrt(x * x + y * y)
 	var hz: float = x * vy - y * vx
 	var th_r: float = atan2(y, x)
 	var th_m: float = atan2(world.my, world.mx)
-	orbit_dir_matches_moon = hz * world.moon_rate >= 0.0
+	orbit_dir_matches_dest = hz * world.dest_rate >= 0.0
 	if hz <= 0.0:
-		moon_lead_deg = rad_to_deg(wrapf(th_r - th_m, 0.0, TAU))   # clockwise orbit: Moon ahead = smaller angle
+		dest_lead_deg = rad_to_deg(wrapf(th_r - th_m, 0.0, TAU))   # clockwise orbit: destination ahead = smaller angle
 	else:
-		moon_lead_deg = rad_to_deg(wrapf(th_m - th_r, 0.0, TAU))
-	var a_t: float = (re + world.moon_orbit_radius) * 0.5
+		dest_lead_deg = rad_to_deg(wrapf(th_m - th_r, 0.0, TAU))
+	var a_t: float = (re + world.dest_orbit_radius) * 0.5
 	var t_h: float = PI * sqrt(a_t * a_t * a_t / world.earth_gm)
-	ideal_lead_deg = rad_to_deg(PI - absf(world.moon_rate) * t_h)
+	ideal_lead_deg = rad_to_deg(PI - absf(world.dest_rate) * t_h)
 
 
 func fuel_fraction(i: int) -> float:
@@ -621,19 +747,19 @@ func mission_status() -> String:
 			return "VEHICLE LOST"
 		State.LANDED:
 			return "LANDED · %s" % String(landed_on).to_upper()
-	if ref_body == &"moon":
+	if ref_body == world.dest_id:
 		if alt < 4000.0 and v_vert < 0.0:
-			return "LUNAR DESCENT"
+			return "%s DESCENT" % world.dest_adjective()
 		if orbit_bound and peri_alt > 5000.0:
-			return "LUNAR ORBIT"
-		return "LUNAR APPROACH"
+			return "%s ORBIT" % world.dest_adjective()
+		return "%s APPROACH" % world.dest_adjective()
 	if alt < world.earth_atmo_height:
 		return "ASCENT" if v_vert >= 0.0 else "DESCENT"
 	if not orbit_bound:
 		return "ESCAPE TRAJECTORY"
 	if peri_alt > world.earth_atmo_height:
-		if apo_alt > world.moon_orbit_radius * 0.8:
-			return "TRANSLUNAR COAST"
+		if apo_alt > world.dest_orbit_radius * 0.8:
+			return "TRANSLUNAR COAST" if world.dest_id == &"moon" else "COAST TO %s" % world.dest_name
 		return "EARTH ORBIT"
 	return "SUBORBITAL"
 
@@ -672,9 +798,9 @@ func _update_events() -> void:
 		_low_flags[stage_index] = true
 		flight_event.emit(&"low_fuel", {"stage": stage_index, "pct": fuel_fraction(stage_index)})
 
-	if ref_body == &"moon" and not _in_soi:
+	if ref_body == world.dest_id and not _in_soi:
 		_in_soi = true
-		flight_event.emit(&"soi_moon", {})
+		flight_event.emit(&"soi_dest", {})
 	elif ref_body == &"earth" and _in_soi:
 		_in_soi = false
 		flight_event.emit(&"soi_earth", {})

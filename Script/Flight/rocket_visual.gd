@@ -7,15 +7,20 @@ extends Node2D
 const PX_TO_M: float = 5.0 / 700.0   ## keep in sync with RocketAssembler.PX_TO_M
 const SPRITE_EXTENT_PX: float = 700.0
 
+
 var booster_group: Node2D
 var upper_group: Node2D
 var booster_attached: bool = true
 var stage_index: int = 0
 
+var _canopy := ParachuteCanopy.new()
 var _flame: float = 0.0
 var _flame_target: float = 0.0
 var _vacuum: float = 0.0
 var _clock: float = 0.0
+var _chute_target: float = 0.0
+var _chute: float = 0.0        ## drawn size; springs towards the target, so the canopy snaps open
+var _chute_speed: float = 0.0
 
 
 func build(bp: RocketBlueprint, _spec: RocketSpec) -> void:
@@ -46,6 +51,7 @@ func _process(delta: float) -> void:
 	_clock += delta
 	var rate: float = 7.0 if _flame_target > _flame else 9.0
 	_flame = move_toward(_flame, _flame_target, rate * delta)
+	_update_chute(minf(delta, 0.033))
 	queue_redraw()
 
 
@@ -56,7 +62,19 @@ func set_flame(level: float, vacuum: float, stage: int) -> void:
 	stage_index = stage
 
 
+## 0 = stowed .. 1 = fully open canopy above the nose.
+func set_chute(inflation: float) -> void:
+	_chute_target = inflation
+
+
+func _update_chute(dt: float) -> void:
+	_chute_speed += ((_chute_target - _chute) * 110.0 - _chute_speed * 13.0) * dt
+	_chute = maxf(_chute + _chute_speed * dt, 0.0)
+
+
 func _draw() -> void:
+	if _chute > 0.02:
+		_canopy.draw(self, Vector2(0.0, -SPRITE_EXTENT_PX * 0.5), _chute, _clock)
 	if not booster_attached:
 		# Upper-stage OMS nozzle (the Workshop has no separate sprite for it).
 		var n := PackedVector2Array([

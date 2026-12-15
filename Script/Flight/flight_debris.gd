@@ -21,11 +21,9 @@ func step(world: FlightWorld, t: float, h: float) -> void:
 	var ax: float = world.gx
 	var ay: float = world.gy
 	var alt_e: float = sqrt(x * x + y * y) - world.earth_radius
-	var rho: float = world.air_density(alt_e)
-	if rho > 0.0:
-		var k: float = FlightSim.DRAG_K * 2.2 * rho / world.earth_rho0 * sqrt(vx * vx + vy * vy)
-		ax -= k * vx
-		ay -= k * vy
+	world.compute_drag(x, y, vx, vy, FlightSim.DRAG_K * 2.2)
+	ax += world.drag_x
+	ay += world.drag_y
 	vx += ax * h
 	vy += ay * h
 	x += vx * h
@@ -37,11 +35,11 @@ func step(world: FlightWorld, t: float, h: float) -> void:
 		alive = false
 		impact_body = &"earth"
 		return
-	# contact: Moon
+	# contact: destination
 	var dx: float = x - world.mx
 	var dy: float = y - world.my
 	var d: float = sqrt(dx * dx + dy * dy)
-	if d < world.moon_radius + 400.0:
-		if d <= world.moon_surface_radius(atan2(dy, dx), t):
+	if d < world.dest_radius + 400.0:
+		if d <= world.dest_surface_radius(atan2(dy, dx), t):
 			alive = false
-			impact_body = &"moon"
+			impact_body = world.dest_id

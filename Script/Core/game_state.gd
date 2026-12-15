@@ -11,6 +11,8 @@ signal blueprint_changed
 
 const SAVE_PATH := "user://save.json"
 const PARTS_DIR := "res://Data/Parts/"
+## In unlock order: landing on one opens the next. Ids match Data/solar_system.json.
+const DESTINATIONS: Array[StringName] = [&"moon", &"mars", &"venus"]
 
 var player_name := "CAPTAIN LEO"
 var stars := 1420: set = _set_stars     # demo values from the mockups
@@ -20,6 +22,8 @@ var xp := 40                            # demo value so the XP bar isn't empty
 var owned: Dictionary = {}              # part id -> true (bought parts)
 var blueprint := RocketBlueprint.new()  # the rocket the player flies
 var parts: Dictionary = {}              # part id -> PartData
+var destination: StringName = &"moon"   # where the next flight is headed
+var visited: Dictionary = {}            # destination id -> true (landed there)
 
 func _ready() -> void:
 	_load_parts()
@@ -86,6 +90,24 @@ func add_xp(amount: int) -> void:
 	xp_changed.emit(xp, xp_needed())
 	save_game()
 
+func is_destination_unlocked(id: StringName) -> bool:
+	var i := DESTINATIONS.find(id)
+	return i == 0 or (i > 0 and visited.has(DESTINATIONS[i - 1]))
+
+## The destination after `id`, or &"" if it was the last one.
+func next_destination(id: StringName) -> StringName:
+	var i := DESTINATIONS.find(id) + 1
+	return DESTINATIONS[i] if i < DESTINATIONS.size() else &""
+
+func set_destination(id: StringName) -> void:
+	if is_destination_unlocked(id):
+		destination = id
+		save_game()
+
+func mark_visited(id: StringName) -> void:
+	visited[id] = true
+	save_game()
+
 func set_blueprint(bp: RocketBlueprint) -> void:
 	blueprint = bp.duplicate_bp()
 	blueprint_changed.emit()
@@ -106,6 +128,8 @@ func save_game() -> void:
 		"level": level, "xp": xp,
 		"owned": owned.keys().map(func(k): return String(k)),
 		"blueprint": blueprint.to_dict(),
+		"destination": String(destination),
+		"visited": visited.keys().map(func(k): return String(k)),
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
@@ -125,6 +149,11 @@ func load_game() -> void:
 	owned.clear()
 	for id in d.get("owned", []):
 		owned[StringName(id)] = true
+	visited.clear()
+	for id in d.get("visited", []):
+		visited[StringName(id)] = true
+	var dest := StringName(str(d.get("destination", "moon")))
+	destination = dest if is_destination_unlocked(dest) else DESTINATIONS[0]
 	var bp_data: Variant = d.get("blueprint", {})
 	if bp_data is Dictionary:
 		blueprint = RocketBlueprint.from_dict(bp_data)
