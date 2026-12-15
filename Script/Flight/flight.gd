@@ -154,7 +154,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		sim.change_warp(-1)
 	elif event.is_action_pressed(&"fl_camera"):
 		cam.cycle_mode()
-	elif event.is_action_pressed(&"fl_restart") and sim.state == FlightSim.State.CRASHED:
+	elif event.is_action_pressed(&"fl_restart") and (sim.state == FlightSim.State.CRASHED or sim.out_of_fuel()):
 		_restart()
 	elif event is InputEventMouseButton and not map.visible:
 		var mb := event as InputEventMouseButton

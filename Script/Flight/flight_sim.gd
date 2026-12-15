@@ -28,7 +28,8 @@ const LOW_FUEL_FRACTION: float = 0.15
 const TRAIL_INTERVAL: float = 15.0       ## s of sim time between breadcrumbs
 const MAX_DEBRIS: int = 4
 const WARP_MIN_ALT_DEST: float = 6000.0
-const WARP_APPROACH_S: float = 75.0      ## s before reaching the destination at which time warp stops
+const AIM_PULL: float = 500.0            ## m/s; lower = the steering marker corrects sideways drift harder
+const WARP_APPROACH_S: float = 40.0      ## s before reaching the destination at which time warp stops
 
 ## Parachute. It works at every destination, including the airless Moon: a deliberate gameplay
 ## choice. It pulls towards a target fall speed that shrinks with altitude, so it bites gradually and
@@ -36,8 +37,7 @@ const WARP_APPROACH_S: float = 75.0      ## s before reaching the destination at
 const CHUTE_MAX_SPEED: float = 420.0     ## m/s, faster than this and it cannot open
 const CHUTE_MAX_ALT: float = 10000.0     ## m
 const CHUTE_TOUCH_SPEED: float = 3.5     ## m/s, target fall speed at ground level
-const CHUTE_ALT_GAIN: float = 0.12       ## extra target speed per metre of altitude
-const CHUTE_PULL: float = 9.8            ## m/s^2, pull when falling at exactly the target speed
+const CHUTE_ALT_GAIN: float = 0.2        ## extra target speed per metre of altitude
 const CHUTE_MAX_DECEL: float = 120.0     ## m/s^2
 const CHUTE_OPEN_TIME: float = 0.4       ## s
 const CHUTE_UPRIGHT_RATE: float = 2.5    ## 1/s, how fast the rocket swings upright under it
@@ -85,7 +85,7 @@ var tilt_rad: float = 0.0                ## rocket axis vs local up, positive = 
 var prograde_rad: float = 0.0
 var has_prograde: bool = false
 var dest_surface_dist: float = 0.0
-var aim_rad: float = 0.0                 ## where to steer for the destination, vs local up
+var aim_rad: float = 0.0                 ## where to point the nose to reach the destination, vs local up
 var dest_lead_deg: float = 0.0
 var ideal_lead_deg: float = 0.0
 var orbit_dir_matches_dest: bool = true
@@ -334,7 +334,9 @@ func _apply_chute(h: float) -> void:
 	var v: float = sqrt(rvx * rvx + rvy * rvy)
 	if v > 0.001:
 		var target: float = CHUTE_TOUCH_SPEED + CHUTE_ALT_GAIN * height
-		var k: float = CHUTE_PULL * chute_inflation / (target * target)
+		# just enough pull to cancel local gravity and follow the target speed down
+		var pull: float = sqrt(_gx * _gx + _gy * _gy) + CHUTE_ALT_GAIN * target
+		var k: float = pull * chute_inflation / (target * target)
 		var dv: float = minf(v - v / (1.0 + k * v * h), CHUTE_MAX_DECEL * h)
 		vx -= rvx / v * dv
 		vy -= rvy / v * dv
@@ -416,7 +418,8 @@ func _flying_step(h_in: float) -> float:
 		h = maxf(minf(h, fuel[stage_index] / throttle), 1.0e-4)
 	thrust_now = thrust_a
 	if warp_index == 0:
-		angle = wrapf(angle - turn_input * TURN_SPEED * h, -PI, PI)
+		# hanging from the open parachute, the rocket barely answers the controls
+		angle = wrapf(angle - turn_input * TURN_SPEED * (1.0 - 0.9 * chute_inflation) * h, -PI, PI)
 	var ux: float = cos(angle)
 	var uy: float = sin(angle)
 	var tx: float = thrust_a * ux
@@ -697,10 +700,17 @@ func refresh_telemetry() -> void:
 	if has_prograde:
 		prograde_rad = atan2(svx * uy - svy * ux, svx * ux + svy * uy)
 
-	# steering aim: where the destination will be by the time the rocket can get there
+	# steering aim: towards where the destination will be when the rocket gets there, leaning against
+	# any sideways drift, so following it always brings the rocket back on course
 	world.set_time(t + maxf(dest_surface_dist, 0.0) / maxf(speed, 1500.0))
 	var tx: float = world.mx - x
 	var ty: float = world.my - y
+	var tl: float = maxf(sqrt(tx * tx + ty * ty), 1.0)
+	tx /= tl
+	ty /= tl
+	var along: float = vx * tx + vy * ty
+	tx = tx * AIM_PULL - (vx - along * tx)
+	ty = ty * AIM_PULL - (vy - along * ty)
 	aim_rad = atan2(tx * uy - ty * ux, tx * ux + ty * uy)
 	world.set_time(t)
 
@@ -737,6 +747,11 @@ func delta_v_remaining() -> float:
 	for i in range(stage_index, spec.stages.size()):
 		dv += _stage(i).accel * fuel[i]
 	return dv
+
+
+## In flight with nothing left to burn.
+func out_of_fuel() -> bool:
+	return state == State.FLYING and delta_v_remaining() < 1.0
 
 
 func mission_status() -> String:

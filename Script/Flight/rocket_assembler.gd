@@ -10,8 +10,9 @@ extends RefCounted
 const ROCKET_LENGTH_M: float = 5.0
 const SPRITE_EXTENT_PX: float = 700.0
 const PX_TO_M: float = ROCKET_LENGTH_M / SPRITE_EXTENT_PX
-const BOOSTER_BURN_S: float = 140.0
-const UPPER_BURN_S: float = 170.0
+const THRUST_BOOST: float = 1.5     ## flight engines push harder than RocketEngine's base value, for shorter trips
+const BOOSTER_BURN_S: float = 110.0
+const UPPER_BURN_S: float = 130.0
 const UPPER_ACCEL_FACTOR: float = 0.5
 
 ## Part sprite centres in px, measured from the rocket origin (middle of the 700 px stack).
@@ -93,7 +94,7 @@ static func build_spec(bp: RocketBlueprint) -> RocketSpec:
 	booster.title = "BOOSTER"
 	booster.role = &"booster"
 	booster.engine_name = engine.display_name.to_upper()
-	booster.accel = RocketEngine.MAX_THRUST_ACCEL * thrust_mult
+	booster.accel = RocketEngine.MAX_THRUST_ACCEL * THRUST_BOOST * thrust_mult
 	booster.burn_seconds = BOOSTER_BURN_S * fuel_mult
 	booster.contact_m = ENGINE_BOTTOM_PX * PX_TO_M
 	booster.detach_offset_px = (float(LAYOUT_Y[PartData.Category.ENGINE]) + float(LAYOUT_Y[PartData.Category.FINS])) * 0.5
@@ -105,7 +106,7 @@ static func build_spec(bp: RocketBlueprint) -> RocketSpec:
 	upper.title = "UPPER STAGE"
 	upper.role = &"upper"
 	upper.engine_name = "OMS"
-	upper.accel = RocketEngine.MAX_THRUST_ACCEL * UPPER_ACCEL_FACTOR
+	upper.accel = RocketEngine.MAX_THRUST_ACCEL * THRUST_BOOST * UPPER_ACCEL_FACTOR
 	upper.burn_seconds = UPPER_BURN_S * fuel_mult
 	upper.contact_m = (BODY_BOTTOM_PX + 46.0) * PX_TO_M   # includes the OMS nozzle
 	upper.part_names.append(body.display_name)

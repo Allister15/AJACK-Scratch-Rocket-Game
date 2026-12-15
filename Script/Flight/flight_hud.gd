@@ -540,5 +540,9 @@ func _flight_hint() -> String:
 			if sim.throttle_on:
 				return "ON COURSE FOR %s: press SPACE to cut the engine" % dest
 			return "ON COURSE FOR %s     ·     press the  .  key to speed up time" % dest
-		return "Steer for the blue diamond and burn until you are on course for %s" % dest
+		if sim.out_of_fuel():
+			return "Out of fuel and off course     ·     R  restart"
+		return "Keep the nose on the blue diamond and burn until you are on course for %s" % dest
+	if sim.ref_body == &"earth" and sim.throttle_on and not sim.mission_complete:
+		return "Keep the nose on the blue diamond"
 	return ""
