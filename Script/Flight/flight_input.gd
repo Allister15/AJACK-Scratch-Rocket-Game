@@ -15,6 +15,7 @@ const ACTIONS := {
 	&"fl_destination": [KEY_T],
 	&"fl_map": [KEY_M],
 	&"fl_solar_system": [KEY_N],
+	&"fl_center_rocket": [KEY_C],
 	&"fl_warp_up": [KEY_PERIOD],
 	&"fl_warp_down": [KEY_COMMA],
 	&"fl_camera": [KEY_V],

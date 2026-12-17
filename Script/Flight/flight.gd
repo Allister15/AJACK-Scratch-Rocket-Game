@@ -1,6 +1,6 @@
 extends Node2D
-## Scratch Rocket flight scene. Orchestrates: blueprint validation + spawning, simulation, camera,
-## world rendering, HUD, map (M), staging effects and mission outcome.
+## Scratch Rocket flight scene. Orchestrates: blueprint validation + spawning, continuous 64-bit
+## solar system simulation, camera, world rendering, HUD, zoomable Solar Map (M), staging, and debrief.
 ## Layers: world (Node2D tree) < map (CanvasLayer 5) < HUD (10) < outcome card (20).
 
 const MENU_SCENE := "res://Scene/MainMenu/main_menu.tscn"
@@ -8,7 +8,7 @@ const WORKSHOP_SCENE := "res://Scene/Workshop/workshop.tscn"
 const FLIGHT_SCENE := "res://Scene/Flight/flight.tscn"
 const SFX_DIR := "res://Assets/Audio/SFX/Rocket Audio/"
 const Level := NotificationFeed.Level
-const THROTTLE_RATE: float = 0.6   ## same rate as the original demo (per second)
+const THROTTLE_RATE: float = 0.6
 
 var world: FlightWorld
 var spec: RocketSpec
@@ -25,7 +25,7 @@ var outcome: FlightOutcomePanel
 var _engine_audio: AudioStreamPlayer
 var _boom_audio: AudioStreamPlayer
 var _ignite_audio: AudioStreamPlayer
-var _xp_awarded: bool = false
+var _xp_awarded_bodies: Dictionary = {}
 
 
 func _ready() -> void:
@@ -38,18 +38,17 @@ func _ready() -> void:
 	outcome_layer.add_child(outcome)
 	outcome.restart_pressed.connect(_restart)
 	outcome.menu_pressed.connect(_go_menu)
-	outcome.next_pressed.connect(_fly_to)
+	outcome.next_pressed.connect(_select_next_target)
 	outcome.workshop_pressed.connect(func(): SceneRouter.go_to(WORKSHOP_SCENE))
 	outcome.continue_pressed.connect(outcome.hide_panel)
 
-	# --- blueprint -> spec (validation first; invalid rockets never reach the simulation) ---
 	var errors: Array[String] = RocketAssembler.validate(GameState.blueprint)
 	if not errors.is_empty():
 		var bg_layer := CanvasLayer.new()
 		bg_layer.layer = 0
 		add_child(bg_layer)
 		var bg := ColorRect.new()
-		bg.color = Color(0.02, 0.03, 0.055)
+		bg.color = Color(0.05, 0.053, 0.058)
 		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		bg_layer.add_child(bg)
 		outcome.show_invalid(errors)
@@ -81,6 +80,7 @@ func _ready() -> void:
 	map = MapView.new()
 	map_layer.add_child(map)
 	map.setup(sim)
+	map.target_selected.connect(func(id: StringName): sim.set_target(id))
 
 	var hud_layer := CanvasLayer.new()
 	hud_layer.layer = 10
@@ -98,7 +98,7 @@ func _ready() -> void:
 	cam.update(sim, 1.0, get_viewport_rect().size)
 	_sync_visuals()
 	hud.notify("FLIGHT SYSTEMS READY", Level.INFO,
-		"%s  ·  ΔV %s" % [spec.vehicle_name, FlightFormat.speed(spec.total_delta_v())])
+		"%s | Delta-V %s" % [spec.vehicle_name, FlightFormat.speed(spec.total_delta_v())])
 
 
 # ------------------------------------------------------------------ frame loop
@@ -136,6 +136,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_map()
 	elif event.is_action_pressed(&"fl_solar_system") and map.visible:
 		map.toggle_solar_system()
+	elif event.is_action_pressed(&"fl_center_rocket") and map.visible:
+		map.focus_vehicle()
 	elif event.is_action_pressed(&"ui_cancel") and map.visible:
 		_toggle_map()
 	elif event.is_action_pressed(&"fl_engine_toggle"):
@@ -169,28 +171,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
-## On the pad only: switch to the next unlocked destination.
 func _cycle_destination() -> void:
-	if sim.state != FlightSim.State.PAD:
-		return
 	var ids: Array[StringName] = GameState.DESTINATIONS
 	var i: int = ids.find(world.dest_id)
-	for k in range(1, ids.size()):
-		var id: StringName = ids[(i + k) % ids.size()]
-		if GameState.is_destination_unlocked(id):
-			_fly_to(id)
-			return
-	hud.notify("%s LOCKED" % String(GameState.next_destination(world.dest_id)).to_upper(), Level.WARNING,
-		"Land on %s first" % _dest_title())
+	var next_id: StringName = ids[(i + 1) % ids.size()]
+	sim.set_target(next_id)
 
 
-func _fly_to(id: StringName) -> void:
-	GameState.set_destination(id)
-	_restart()
-
-
-func _dest_title() -> String:
-	return "the Moon" if world.dest_id == &"moon" else world.dest_name.capitalize()
+func _select_next_target(id: StringName) -> void:
+	outcome.hide_panel()
+	sim.set_target(id)
 
 
 func _toggle_map() -> void:
@@ -212,7 +202,8 @@ func _sync_visuals() -> void:
 	rocket.visible = sim.state != FlightSim.State.CRASHED
 	rocket.set_chute(sim.chute_inflation)
 	var vacuum: float = 1.0 - clampf(sim.air_rho / 0.25, 0.0, 1.0)
-	rocket.set_flame(sim.throttle if sim.engine_can_fire() else 0.0, vacuum, sim.stage_index)
+	var active_st: RocketSpec.StageSpec = spec.stages[sim.stage_index]
+	rocket.set_flame(sim.throttle if sim.engine_can_fire() else 0.0, vacuum, active_st.flame_points)
 	for d in sim.debris:
 		if d.node != null:
 			d.node.position = cam.to_screen(d.x, d.y)
@@ -228,7 +219,6 @@ func _drain_graveyard() -> void:
 	sim.graveyard.clear()
 
 
-## One-shot particle burst in screen space (used for impacts and the crash).
 func _screen_burst(pos: Vector2, color: Color, amount: int, speed: float, life: float, size: float) -> void:
 	var p := CPUParticles2D.new()
 	p.position = pos
@@ -252,28 +242,40 @@ func _screen_burst(pos: Vector2, color: Color, amount: int, speed: float, life: 
 	get_tree().create_timer(life + 0.4).timeout.connect(p.queue_free)
 
 
-# ------------------------------------------------------------------ flight events -> HUD / fx
+# ------------------------------------------------------------------ flight events
+
+func _award_body(body: StringName) -> int:
+	var xp: int = 0
+	if not _xp_awarded_bodies.has(body):
+		_xp_awarded_bodies[body] = true
+		xp = world.body_xp(body)
+		GameState.add_xp(xp)
+		GameState.mark_visited(body)
+	return xp
+
 
 func _on_flight_event(id: StringName, data: Dictionary) -> void:
 	match id:
 		&"ignition":
 			var st: RocketSpec.StageSpec = spec.stages[int(data.get("stage", 0))]
-			hud.notify("ENGINE IGNITION", Level.INFO, "Stage %d  ·  %s" % [int(data.get("stage", 0)) + 1, st.engine_name])
-			rocket.burst(Vector2(0.0, 360.0), Color(1.0, 0.8, 0.45), 26, 380.0, 0.7, 14.0)
+			hud.notify("ENGINE IGNITION", Level.INFO, "Stage %d - %s" % [int(data.get("stage", 0)) + 1, st.engine_name])
+			for fp in st.flame_points:
+				rocket.burst(fp["pos"] as Vector2, Color(1.0, 0.8, 0.45), 22, 380.0, 0.7, 14.0)
 			if _ignite_audio.stream != null and not _ignite_audio.playing:
 				_ignite_audio.play()
 		&"shutdown":
 			var reason: String = String(data.get("reason", "MANUAL"))
 			if reason == "FUEL DEPLETED":
 				var hint: String = "Press X to stage" if sim.can_stage() else "No fuel remaining"
-				hud.notify("ENGINE SHUTDOWN", Level.WARNING, "Fuel depleted  ·  %s" % hint)
+				hud.notify("ENGINE SHUTDOWN", Level.WARNING, "Fuel depleted - %s" % hint)
 			elif reason == "MANUAL":
 				hud.notify("ENGINE SHUTDOWN", Level.INFO)
 		&"liftoff":
+			var body: StringName = data.get("body", &"earth")
 			if bool(data.get("first", false)):
 				hud.notify("LIFTOFF", Level.SUCCESS, "Mission clock started")
-			elif data.get("body", &"") == world.dest_id:
-				hud.notify("%s LIFTOFF" % world.dest_adjective(), Level.SUCCESS, "Leaving %s" % _dest_title())
+			elif body != &"earth":
+				hud.notify("%s LIFTOFF" % world.body_adjective(body), Level.SUCCESS, "Leaving %s" % world.body_name(body))
 			else:
 				hud.notify("LIFTOFF", Level.SUCCESS, "Relaunch from Earth")
 		&"max_q":
@@ -289,37 +291,54 @@ func _on_flight_event(id: StringName, data: Dictionary) -> void:
 		&"atmo_exit":
 			hud.notify("ATMOSPHERE EXIT", Level.INFO, "Above %s" % FlightFormat.dist(world.earth_atmo_height))
 		&"atmo_entry":
-			hud.notify("ATMOSPHERE ENTRY", Level.WARNING, "Drag and heating increasing")
+			hud.notify("ATMOSPHERE ENTRY", Level.WARNING, "Drag increasing")
 		&"low_fuel":
-			hud.notify("LOW FUEL", Level.WARNING, "Stage %d  ·  %d%% remaining" % [int(data.get("stage", 0)) + 1, int(roundf(float(data.get("pct", 0.0)) * 100.0))])
+			hud.notify("LOW FUEL", Level.WARNING, "Stage %d (%d%% remaining)" % [int(data.get("stage", 0)) + 1, int(roundf(float(data.get("pct", 0.0)) * 100.0))])
 		&"no_fuel":
 			hud.notify("NO FUEL", Level.CRITICAL, "Stage the rocket (X) to use the next engine" if sim.can_stage() else "This stage is empty")
 		&"stage_denied":
 			hud.notify("STAGING UNAVAILABLE", Level.WARNING, String(data.get("reason", "")))
 		&"warp_changed":
-			hud.notify("TIME WARP x%d" % int(data.get("warp", 1)), Level.INFO)
+			var w: int = int(data.get("warp", 1))
+			var w_str: String = ("%dk" % int(roundf(float(w) / 1000.0))) if w >= 1000 else str(w)
+			hud.notify("TIME WARP x%s" % w_str, Level.INFO)
 		&"warp_denied":
 			hud.notify("TIME WARP UNAVAILABLE", Level.WARNING, String(data.get("reason", "")))
 		&"warp_cancelled":
 			hud.notify("TIME WARP DISENGAGED", Level.WARNING, String(data.get("reason", "")))
-		&"soi_dest":
-			hud.notify("%s SPHERE OF INFLUENCE" % world.dest_adjective(), Level.INFO, "Now measuring from %s" % _dest_title())
-		&"soi_earth":
-			hud.notify("LEFT %s INFLUENCE" % world.dest_adjective(), Level.INFO, "Earth is the reference body")
+		&"soi_enter":
+			var body: StringName = data.get("body", &"earth")
+			hud.notify("%s SPHERE OF INFLUENCE" % world.body_adjective(body), Level.INFO,
+				"Entered %s orbit" % world.body_name(body))
+		&"soi_exit":
+			var body: StringName = data.get("body", &"sun")
+			var from_b: StringName = data.get("from", &"earth")
+			hud.notify("ESCAPED %s" % world.body_name(from_b), Level.INFO,
+				"Now orbiting %s" % world.body_name(body))
+		&"target_changed":
+			var body: StringName = data.get("body", &"moon")
+			hud.notify("TARGET: %s" % world.body_name(body), Level.INFO, "Follow orange diamond & Solar Map [M]")
 		&"touchdown":
 			hud.notify("TOUCHDOWN", Level.SUCCESS, "Safe landing on Earth")
 			_screen_burst(rocket.position + Vector2(0.0, 30.0), Color(0.7, 0.65, 0.55, 0.8), 30, 140.0, 1.6, 10.0)
 		&"dest_landing_success":
-			hud.notify("%s LANDING SUCCESS" % world.dest_name, Level.SUCCESS, "Touchdown confirmed")
+			var body: StringName = data.get("body", world.dest_id)
+			hud.notify("%s LANDING SUCCESS" % world.body_name(body), Level.SUCCESS, "Touchdown confirmed")
 			_screen_burst(rocket.position + Vector2(0.0, 30.0), Color(0.75, 0.75, 0.78, 0.8), 40, 150.0, 2.2, 9.0)
-			var xp: int = 0
-			if not _xp_awarded:
-				_xp_awarded = true
-				xp = world.dest_xp
-				GameState.add_xp(xp)
-				GameState.mark_visited(world.dest_id)
+			var xp: int = _award_body(body)
 			var report: Dictionary = data.duplicate()
-			get_tree().create_timer(1.6).timeout.connect(func(): outcome.show_success(report, xp, GameState.next_destination(world.dest_id)))
+			get_tree().create_timer(1.6).timeout.connect(func(): outcome.show_success(report, xp, GameState.next_destination(body)))
+		&"probe_complete":
+			var body: StringName = data.get("body", sim.ref_body)
+			hud.notify("%s PROBE SCAN COMPLETE" % world.body_name(body), Level.SUCCESS, "Atmospheric data transmitted")
+			var xp: int = _award_body(body)
+			var report: Dictionary = data.duplicate()
+			get_tree().create_timer(1.2).timeout.connect(func(): outcome.show_success(report, xp, GameState.next_destination(body)))
+		&"solar_flyby":
+			hud.notify("SOLAR CORONA FLYBY", Level.SUCCESS, "Reached the Sun's corona")
+			var xp: int = _award_body(&"sun")
+			var report: Dictionary = data.duplicate()
+			get_tree().create_timer(1.2).timeout.connect(func(): outcome.show_success(report, xp, &""))
 		&"crash":
 			hud.notify("VEHICLE LOST", Level.CRITICAL, sim.crash_reason)
 			_screen_burst(rocket.position, Color(1.0, 0.6, 0.2), 70, 320.0, 1.4, 16.0)
@@ -337,22 +356,35 @@ func _on_flight_event(id: StringName, data: Dictionary) -> void:
 func _on_stage_separation(data: Dictionary) -> void:
 	var from_idx: int = int(data.get("from", 0))
 	var to_idx: int = int(data.get("to", 1))
-	var d: FlightDebris = data.get("debris")
+	var kind: StringName = data.get("kind", &"vertical")
 	var st: RocketSpec.StageSpec = spec.stages[from_idx]
-	var node: Node2D = rocket.detach_booster(st.detach_offset_px)
-	if node != null and d != null:
-		d.node = node
-		debris_layer.add_child(node)
-		node.position = cam.to_screen(d.x, d.y)
-		node.scale = Vector2(cam.rocket_scale(), cam.rocket_scale())
-		node.rotation = cam.node_rotation(d.angle)
-	# separation flash + sparks at the stage joint
-	rocket.burst(Vector2(0.0, RocketAssembler.BODY_BOTTOM_PX), Color(1.0, 0.85, 0.5), 34, 520.0, 0.55, 12.0)
-	rocket.burst(Vector2(0.0, RocketAssembler.BODY_BOTTOM_PX), Color(0.8, 0.85, 1.0, 0.8), 14, 240.0, 0.9, 20.0)
-	var sub: String = "Stage %d jettisoned" % (from_idx + 1)
+	var next_st: RocketSpec.StageSpec = spec.stages[to_idx]
+	var items: Array = data.get("items", [])
+
+	for item_v in items:
+		var item: Dictionary = item_v
+		var d: FlightDebris = item["debris"]
+		var uids: Array = item["uids"]
+		var off_px: Vector2 = item["offset_px"]
+		var node: Node2D = rocket.detach_uids(uids, off_px)
+		if node != null and d != null:
+			d.node = node
+			debris_layer.add_child(node)
+			node.position = cam.to_screen(d.x, d.y)
+			node.scale = Vector2(cam.rocket_scale(), cam.rocket_scale())
+			node.rotation = cam.node_rotation(d.angle)
+
+	rocket.set_center_px(next_st.center_px)
+
+	for fp in st.sep_flash_px:
+		rocket.burst(fp, Color(1.0, 0.85, 0.5), 28, 480.0, 0.55, 12.0)
+		rocket.burst(fp, Color(0.8, 0.85, 1.0, 0.8), 12, 220.0, 0.85, 18.0)
+
+	var heading: String = "BOOSTER SEPARATION" if kind == &"radial_pair" else "STAGE SEPARATION"
+	var sub: String = "%s jettisoned" % st.title
 	if bool(data.get("ignite", false)):
-		sub += "  ·  Stage %d engine ignited" % (to_idx + 1)
-	hud.notify("STAGE SEPARATION", Level.SUCCESS, sub)
+		sub += ", %s active" % next_st.title
+	hud.notify(heading, Level.SUCCESS, sub)
 
 
 # ------------------------------------------------------------------ audio
@@ -381,8 +413,7 @@ func _update_audio(_dt: float) -> void:
 		return
 	var firing: bool = sim.engine_can_fire() and sim.warp_index == 0
 	if firing:
-		# rumble fades in thin air / vacuum (heard through the structure only)
-		var air: float = clampf(sim.air_rho / sim.world.earth_rho0 * 4.0, 0.0, 1.0)
+		var air: float = clampf(sim.air_rho / 0.25, 0.0, 1.0)
 		_engine_audio.volume_db = lerpf(-34.0, -8.0, sim.throttle) - (1.0 - air) * 12.0
 		if not _engine_audio.playing:
 			_engine_audio.play()

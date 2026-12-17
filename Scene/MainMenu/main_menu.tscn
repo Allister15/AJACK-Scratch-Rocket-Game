@@ -73,7 +73,7 @@ offset_right = 992.0
 offset_bottom = 288.0
 theme_override_fonts/font = SubResource("FontVariation_uj81y")
 theme_override_font_sizes/font_size = 116
-theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+theme_override_colors/font_color = Color(0.95, 0.94, 0.91, 1)
 text = "SCRATCH ROCKET"
 vertical_alignment = 1
 
@@ -84,7 +84,7 @@ offset_top = 312.0
 offset_right = 796.0
 offset_bottom = 348.0
 theme_override_font_sizes/font_size = 26
-theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
+theme_override_colors/font_color = Color(0.58, 0.59, 0.61, 1)
 text = "Build it. Launch it. Land on the Moon."
 vertical_alignment = 1
 
@@ -156,7 +156,7 @@ offset_top = 812.0
 offset_right = 696.0
 offset_bottom = 848.0
 theme_override_font_sizes/font_size = 20
-theme_override_colors/font_color = Color(0.4, 0.81, 0.93, 1)
+theme_override_colors/font_color = Color(0.92, 0.5, 0.16, 1)
 vertical_alignment = 1
 
 [node name="QuitButton" type="Button" parent="Frame" unique_id=1456852417]
@@ -180,7 +180,7 @@ offset_bottom = 96.0
 theme_override_constants/separation = 16
 
 [node name="Avatar" type="TextureRect" parent="Frame/Pilot" unique_id=1270057841]
-self_modulate = Color(0.6, 0.67, 0.76, 1)
+self_modulate = Color(0.58, 0.59, 0.61, 1)
 custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
 mouse_filter = 2
@@ -202,7 +202,7 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_override_fonts/font = SubResource("FontVariation_npcra")
 theme_override_font_sizes/font_size = 24
-theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+theme_override_colors/font_color = Color(0.95, 0.94, 0.91, 1)
 text = "CAPTAIN LEO"
 vertical_alignment = 1
 
@@ -210,7 +210,7 @@ vertical_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 17
-theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
+theme_override_colors/font_color = Color(0.58, 0.59, 0.61, 1)
 text = "Level 1"
 vertical_alignment = 1
 
@@ -291,7 +291,7 @@ offset_top = 984.0
 offset_right = 356.0
 offset_bottom = 1012.0
 theme_override_font_sizes/font_size = 16
-theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 0.7)
+theme_override_colors/font_color = Color(0.58, 0.59, 0.61, 0.7)
 text = "v1.0"
 vertical_alignment = 1
 

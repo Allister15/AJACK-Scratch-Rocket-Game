@@ -23,7 +23,7 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_override_fonts/font = SubResource("FontVariation_npcra")
 theme_override_font_sizes/font_size = 22
-theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+theme_override_colors/font_color = Color(0.95, 0.94, 0.91, 1)
 text = "STEP 1 OF 4: NOSE CONE"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -39,7 +39,7 @@ anchor_right = 0.875
 offset_top = 5.0
 offset_bottom = 7.0
 mouse_filter = 2
-color = Color(0.6, 0.67, 0.76, 0.35)
+color = Color(0.58, 0.59, 0.61, 0.35)
 
 [node name="Row" type="HBoxContainer" parent="VBox/DotsArea" unique_id=1353665239]
 layout_mode = 0
@@ -63,7 +63,7 @@ theme_type_variation = &"Dot"
 [node name="NoseLabel" type="Label" parent="VBox/DotsArea/Row/NoseCol" unique_id=1540201478]
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
-theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
+theme_override_colors/font_color = Color(0.58, 0.59, 0.61, 1)
 text = "Nose"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -83,7 +83,7 @@ theme_type_variation = &"Dot"
 [node name="BodyLabel" type="Label" parent="VBox/DotsArea/Row/BodyCol" unique_id=1782255046]
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
-theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
+theme_override_colors/font_color = Color(0.58, 0.59, 0.61, 1)
 text = "Body"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -103,7 +103,7 @@ theme_type_variation = &"Dot"
 [node name="FinsLabel" type="Label" parent="VBox/DotsArea/Row/FinsCol" unique_id=1338027134]
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
-theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
+theme_override_colors/font_color = Color(0.58, 0.59, 0.61, 1)
 text = "Fins"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -123,7 +123,7 @@ theme_type_variation = &"Dot"
 [node name="EngineLabel" type="Label" parent="VBox/DotsArea/Row/EngineCol" unique_id=1142807183]
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
-theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
+theme_override_colors/font_color = Color(0.58, 0.59, 0.61, 1)
 text = "Engine"
 horizontal_alignment = 1
 vertical_alignment = 1

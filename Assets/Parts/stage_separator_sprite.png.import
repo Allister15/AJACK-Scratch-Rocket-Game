@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://djsijfr3g50ff"
-path="res://.godot/imported/flight_bg.png-7e2bc06a62c2d5f82b401cca9b72b6c3.ctex"
+uid="uid://c8risyak4geom"
+path="res://.godot/imported/stage_separator_sprite.png-c14fd4dcaeda5d0e42eb206f25b7be53.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Assets/UI/Backgrounds/flight_bg.png"
-dest_files=["res://.godot/imported/flight_bg.png-7e2bc06a62c2d5f82b401cca9b72b6c3.ctex"]
+source_file="res://Assets/Parts/stage_separator_sprite.png"
+dest_files=["res://.godot/imported/stage_separator_sprite.png-c14fd4dcaeda5d0e42eb206f25b7be53.ctex"]
 
 [params]
 

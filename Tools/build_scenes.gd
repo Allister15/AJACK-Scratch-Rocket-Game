@@ -7,13 +7,13 @@ extends Node
 ## cyan for live status. Screens are laid out in a 1920x1080 "Frame" that stays centred.
 
 const IGNORE := Control.MOUSE_FILTER_IGNORE
-const TEXT := Color(0.93, 0.95, 0.98)
-const MUTED := Color(0.60, 0.67, 0.76)
-const AMBER := Color(0.95, 0.64, 0.24)
-const CYAN := Color(0.40, 0.81, 0.93)
-const RED := Color(0.91, 0.42, 0.37)
-const PANEL := Color(0.035, 0.050, 0.075, 0.88)
-const LINE := Color(0.48, 0.62, 0.78, 0.24)
+const TEXT := Color(0.95, 0.94, 0.91)
+const MUTED := Color(0.58, 0.59, 0.61)
+const AMBER := Color(0.92, 0.50, 0.16)
+const CYAN := Color(0.92, 0.50, 0.16)
+const RED := Color(0.88, 0.29, 0.25)
+const PANEL := Color(0.078, 0.082, 0.088, 0.92)
+const LINE := Color(0.34, 0.355, 0.38, 0.75)
 const FONT_DIR := "res://Assets/UI/Fonts/"
 
 ## Rocket placement in the assembly bay. Matches gen_bay() in Tools/art_gen.py.
@@ -39,7 +39,6 @@ func _ready() -> void:
 	_build_part_card()
 	_build_main_menu()
 	_build_workshop()
-	_build_flight()
 	print("scenes built")
 	get_tree().quit()
 
@@ -102,36 +101,36 @@ func _make_theme() -> Theme:
 	t.set_color("font_color", "Label", TEXT)
 	var ink := Color(0.07, 0.06, 0.05)
 	# buttons
-	var btn := func(bg: Color, line: Color, h := 22) -> StyleBoxFlat: return _margins(_flat(bg, 4, line, 1), h, 8)
-	var dark := Color(0.06, 0.085, 0.125, 0.92)
-	var dark_hi := Color(0.10, 0.145, 0.205, 0.96)
+	var btn := func(bg: Color, line: Color, h := 22) -> StyleBoxFlat: return _margins(_flat(bg, 2, line, 1), h, 8)
+	var dark := Color(0.125, 0.130, 0.138, 0.95)
+	var dark_hi := Color(0.18, 0.186, 0.198, 0.98)
 	for v in ["Button", "Secondary"]:
-		_btn_variation(v, btn.call(dark, Color(LINE, 0.42)), btn.call(dark_hi, Color(CYAN, 0.75)), btn.call(Color(0.04, 0.06, 0.09), CYAN), F_CAPS, 18, TEXT, Color.WHITE, 24)
-	_btn_variation("Primary", btn.call(AMBER, AMBER), btn.call(AMBER.lightened(0.16), AMBER.lightened(0.16)), btn.call(AMBER.darkened(0.14), AMBER.darkened(0.14)), F_HEAD, 28, ink, ink, 34)
-	_btn_variation("Danger", btn.call(dark, Color(LINE, 0.42)), btn.call(Color(0.20, 0.075, 0.07, 0.96), RED), btn.call(Color(0.13, 0.05, 0.05), RED), F_CAPS, 18, MUTED, RED.lightened(0.25), 24)
-	_btn_variation("Nav", btn.call(Color(0.06, 0.085, 0.125, 0.62), Color(LINE, 0.20)), btn.call(dark_hi, Color(CYAN, 0.6)), btn.call(Color(0.04, 0.06, 0.09), CYAN), F_HEAD, 26, TEXT, Color.WHITE, 30)
-	var clear := func(bg: Color) -> StyleBoxFlat: return _margins(_flat(bg), 10, 6)
+		_btn_variation(v, btn.call(dark, Color(LINE, 0.70)), btn.call(dark_hi, Color(AMBER, 0.85)), btn.call(Color(0.08, 0.084, 0.090), AMBER), F_CAPS, 18, TEXT, Color.WHITE, 24)
+	_btn_variation("Primary", btn.call(AMBER, AMBER), btn.call(AMBER.lightened(0.12), AMBER.lightened(0.12)), btn.call(AMBER.darkened(0.14), AMBER.darkened(0.14)), F_HEAD, 28, ink, ink, 34)
+	_btn_variation("Danger", btn.call(dark, Color(LINE, 0.70)), btn.call(Color(0.22, 0.08, 0.075, 0.96), RED), btn.call(Color(0.14, 0.05, 0.05), RED), F_CAPS, 18, MUTED, RED.lightened(0.25), 24)
+	_btn_variation("Nav", btn.call(Color(0.105, 0.110, 0.118, 0.88), Color(LINE, 0.45)), btn.call(dark_hi, Color(AMBER, 0.75)), btn.call(Color(0.08, 0.084, 0.090), AMBER), F_HEAD, 26, TEXT, Color.WHITE, 30)
+	var clear := func(bg: Color) -> StyleBoxFlat: return _margins(_flat(bg, 2), 10, 6)
 	_btn_variation("FlatIcon", clear.call(Color(0, 0, 0, 0)), clear.call(Color(1, 1, 1, 0.08)), clear.call(Color(1, 1, 1, 0.14)), F_CAPS, 16, MUTED, Color.WHITE, 26)
 	# category tabs: a bar on the left marks the open one
-	var tab_on := _margins(_flat(Color(CYAN, 0.12), 0), 8, 12)
+	var tab_on := _margins(_flat(Color(AMBER, 0.14), 0), 8, 12)
 	tab_on.border_width_left = 3
-	tab_on.border_color = CYAN
+	tab_on.border_color = AMBER
 	_btn_variation("TabBtn", _margins(_flat(Color(0, 0, 0, 0), 0), 8, 12), _margins(_flat(Color(1, 1, 1, 0.05), 0), 8, 12), tab_on, F_CAPS, 15, MUTED, Color.WHITE, 38)
 	t.set_constant("h_separation", "TabBtn", 8)
 	# panels
-	_panel_variation("Glass", _margins(_flat(PANEL, 6, LINE, 1), 20, 16))
+	_panel_variation("Glass", _margins(_flat(PANEL, 2, LINE, 1), 20, 16))
 	_panel_variation("Bare", _margins(_flat(Color(0, 0, 0, 0)), 0, 0))
-	_panel_variation("Tray", _margins(_flat(PANEL, 6, LINE, 1), 14, 14))
-	_panel_variation("Card", _margins(_flat(Color(0.075, 0.105, 0.150), 5, Color(LINE, 0.22), 1), 10, 10))
-	_panel_variation("CardHover", _margins(_flat(Color(0.105, 0.150, 0.210), 5, Color(CYAN, 0.8), 1), 10, 10))
+	_panel_variation("Tray", _margins(_flat(PANEL, 2, LINE, 1), 14, 14))
+	_panel_variation("Card", _margins(_flat(Color(0.115, 0.120, 0.128), 2, Color(LINE, 0.45), 1), 10, 10))
+	_panel_variation("CardHover", _margins(_flat(Color(0.165, 0.172, 0.184), 2, Color(AMBER, 0.85), 1), 10, 10))
 	_panel_variation("Dot", _flat(Color.WHITE, 7), "Panel")
-	_panel_variation("TopBar", _flat(Color(0.025, 0.036, 0.055, 0.94), 0), "Panel")
+	_panel_variation("TopBar", _flat(Color(0.066, 0.070, 0.076, 0.96), 0), "Panel")
 	(t.get_stylebox("panel", "TopBar") as StyleBoxFlat).border_width_bottom = 1
 	(t.get_stylebox("panel", "TopBar") as StyleBoxFlat).border_color = LINE
-	_panel_variation("Outline", _flat(Color(0, 0, 0, 0), 0, Color(LINE, 0.4), 1), "Panel")
+	_panel_variation("Outline", _flat(Color(0, 0, 0, 0), 0, Color(LINE, 0.5), 1), "Panel")
 	# XP bar
-	t.set_stylebox("background", "ProgressBar", _flat(Color(1, 1, 1, 0.12), 2))
-	t.set_stylebox("fill", "ProgressBar", _flat(CYAN, 2))
+	t.set_stylebox("background", "ProgressBar", _flat(Color(1, 1, 1, 0.12), 1))
+	t.set_stylebox("fill", "ProgressBar", _flat(AMBER, 1))
 	# slim scrollbar
 	t.set_stylebox("scroll", "VScrollBar", _margins(_flat(Color(1, 1, 1, 0.04), 2), 3, 0))
 	for s in ["grabber", "grabber_highlight", "grabber_pressed"]:
@@ -151,7 +150,7 @@ func _make_theme() -> Theme:
 	t.set_constant("h_separation", "CheckButton", 12)
 	t.set_constant("icon_max_width", "CheckButton", 52)
 	# dialogs
-	var win := _flat(Color(0.045, 0.064, 0.094), 6, Color(LINE, 0.55), 1)
+	var win := _flat(Color(0.082, 0.086, 0.092), 2, Color(LINE, 0.85), 1)
 	win.expand_margin_top = 44
 	win.expand_margin_left = 8
 	win.expand_margin_right = 8
@@ -164,11 +163,11 @@ func _make_theme() -> Theme:
 	t.set_font("title_font", "Window", F_HEAD)
 	t.set_font_size("title_font_size", "Window", 24)
 	t.set_color("title_color", "Window", TEXT)
-	t.set_stylebox("panel", "AcceptDialog", _margins(_flat(Color(0.045, 0.064, 0.094), 0), 20, 16))
+	t.set_stylebox("panel", "AcceptDialog", _margins(_flat(Color(0.082, 0.086, 0.092), 0), 20, 16))
 	t.set_constant("buttons_min_width", "AcceptDialog", 130)
 	t.set_constant("buttons_min_height", "AcceptDialog", 44)
 	# tooltips
-	t.set_stylebox("panel", "TooltipPanel", _margins(_flat(Color(0.045, 0.064, 0.094), 4, LINE, 1), 10, 6))
+	t.set_stylebox("panel", "TooltipPanel", _margins(_flat(Color(0.082, 0.086, 0.092), 2, LINE, 1), 10, 6))
 	t.set_font_size("font_size", "TooltipLabel", 16)
 	return t
 
@@ -615,15 +614,3 @@ func _build_workshop() -> void:
 	cd.ok_button_text = "Clear"
 	cd.cancel_button_text = "Keep"
 	_save(root, "res://Scene/Workshop/workshop.tscn")
-
-# ============================================================ FLIGHT (old placeholder)
-func _build_flight() -> void:
-	var root := _root("Control", "Flight", "res://Script/Flight/flight_placeholder.gd")
-	_full(root)
-	_bg(root, "res://Assets/UI/Backgrounds/flight_bg.png")
-	var rv := _inst(root, "res://Scene/Shared/rocket_view.tscn", "RocketView", true) as Node2D
-	rv.position = Vector2(960, 560)
-	rv.scale = Vector2(0.8, 0.8)
-	var b := _button(root, "BackButton", "MENU", "Secondary", 0, "arrow_back", true)
-	_at(b, 32, 24, 136, 52)
-	_save(root, "res://Scene/Flight/flight_placeholder.tscn")

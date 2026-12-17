@@ -1,114 +1,62 @@
 class_name TrajectoryPredictor
 extends RefCounted
-## Coasting-path prediction for the map. Integrates the vehicle's real state forward with the same
-## gravity (Earth + destination on its orbit) and drag model the simulation uses, with the engine off.
-## Nothing is drawn from assumptions: if the vehicle is not in flight there is no prediction.
-
-const MAX_STEPS: int = 2600
-const MAX_POINTS: int = 1300
-const MAX_HORIZON: float = 3.0e4
-## "Closest approach" is only reported when it is within this many metres of the destination's surface.
-const REPORT_RANGE: float = 1.5e6
-
-static var _ax: float = 0.0
-static var _ay: float = 0.0
+## Analytic patched-conic trajectory prediction for the active SOI body and post-escape parent orbit.
 
 
-static func _accel(w: FlightWorld, px: float, py: float, pvx: float, pvy: float, t: float) -> void:
-	w.set_time(t)
-	w.compute_gravity(px, py)
-	w.compute_drag(px, py, pvx, pvy, FlightSim.DRAG_K)
-	_ax = w.gx + w.drag_x
-	_ay = w.gy + w.drag_y
-
-
-static func predict(sim: FlightSim) -> Dictionary:
+static func predict(sim: FlightSim, steps: int = 128) -> Dictionary:
 	var out: Dictionary = {
-		"valid": false, "pts": PackedFloat64Array(), "impact": "", "closest": -1.0, "closest_in": 0.0,
-		"closest_x": 0.0, "closest_y": 0.0, "dest_x": 0.0, "dest_y": 0.0, "horizon": 0.0,
+		"valid": false,
+		"points": [],
+		"elements": {},
+		"impacts": false,
+		"escapes": false,
+		"escape_parent": &"",
+		"escape_points": [],
+		"escape_exit": Vector2.ZERO,
 	}
 	if sim == null or sim.state != FlightSim.State.FLYING:
 		return out
 	var w: FlightWorld = sim.world
-	var x: float = sim.x
-	var y: float = sim.y
-	var vx: float = sim.vx
-	var vy: float = sim.vy
-	var t: float = sim.t
+	var soi: StringName = sim.ref_body
+	var mu: float = w.body_gm(soi)
+	var rad: float = w.body_radius(soi)
+	var soi_r: float = w.body_soi(soi)
+	var traj: Dictionary = OrbitalMath.sample_trajectory(sim.x, sim.y, sim.vx, sim.vy, mu, rad, soi_r, steps)
+	var pts: Array = traj.get("points", [])
+	out["points"] = pts
+	out["elements"] = traj.get("elements", {})
+	out["impacts"] = bool(traj.get("impacts", false))
+	out["escapes"] = bool(traj.get("escapes", false))
+	out["valid"] = pts.size() >= 2
 
-	var horizon: float = MAX_HORIZON
-	if sim.orbit_bound and sim.orbit_period > 0.0:
-		var closed_near_earth: bool = sim.ref_body == &"earth" and sim.apo_alt + w.earth_radius < w.dest_orbit_radius * 0.4
-		if closed_near_earth or sim.ref_body == w.dest_id:
-			horizon = minf(horizon, sim.orbit_period * 1.02)
-	horizon = clampf(horizon, 600.0, MAX_HORIZON)
-	out["horizon"] = horizon
-
-	var pts := PackedFloat64Array()
-	pts.append(x)
-	pts.append(y)
-	var elapsed: float = 0.0
-	var best: float = INF
-	var steps: int = 0
-	while elapsed < horizon and steps < MAX_STEPS:
-		w.set_time(t)
-		var re: float = sqrt(x * x + y * y)
-		var dx: float = x - w.mx
-		var dy: float = y - w.my
-		var dm: float = sqrt(dx * dx + dy * dy)
-		if dm - w.dest_radius < best:
-			best = dm - w.dest_radius
-			out["closest"] = best
-			out["closest_in"] = elapsed
-			out["closest_x"] = x
-			out["closest_y"] = y
-			out["dest_x"] = w.mx
-			out["dest_y"] = w.my
-		var tau: float = minf(sqrt(re * re * re / w.earth_gm), sqrt(dm * dm * dm / w.dest_gm))
-		var h: float = clampf(0.015 * tau, 0.5, 900.0)
-		var spd: float = sqrt(vx * vx + vy * vy)
-		var alt_min: float = minf(re - w.earth_radius, dm - w.dest_radius)
-		h = minf(h, maxf(0.5, alt_min / (spd + 20.0) * 0.25))
-		h = minf(h, horizon - elapsed)
-		if h <= 0.0:
-			break
-		_accel(w, x, y, vx, vy, t)
-		var a0x: float = _ax
-		var a0y: float = _ay
-		x += vx * h + 0.5 * a0x * h * h
-		y += vy * h + 0.5 * a0y * h * h
-		_accel(w, x, y, vx + a0x * h, vy + a0y * h, t + h)
-		vx += 0.5 * (a0x + _ax) * h
-		vy += 0.5 * (a0y + _ay) * h
-		t += h
-		elapsed += h
-		steps += 1
-		pts.append(x)
-		pts.append(y)
-		if sqrt(x * x + y * y) - w.earth_radius <= 0.0:
-			out["impact"] = "EARTH"
-			break
-		w.set_time(t)
-		var ddx: float = x - w.mx
-		var ddy: float = y - w.my
-		if sqrt(ddx * ddx + ddy * ddy) <= w.dest_surface_radius(atan2(ddy, ddx), t):
-			out["impact"] = w.dest_name
-			break
-	w.set_time(sim.t)
-
-	# thin the polyline for drawing
-	var n: int = pts.size() / 2
-	if n > MAX_POINTS:
-		var stride: int = int(ceil(float(n) / float(MAX_POINTS)))
-		var thin := PackedFloat64Array()
-		for i in range(0, n, stride):
-			thin.append(pts[i * 2])
-			thin.append(pts[i * 2 + 1])
-		thin.append(pts[(n - 1) * 2])
-		thin.append(pts[(n - 1) * 2 + 1])
-		pts = thin
-	out["pts"] = pts
-	out["valid"] = true
-	if best > REPORT_RANGE:
-		out["closest"] = -1.0
+	var parent_id: StringName = w.parent_id(soi)
+	if bool(out["escapes"]) and parent_id != &"" and pts.size() >= 2:
+		var end_pt: Array = pts[pts.size() - 1]
+		var prev_pt: Array = pts[pts.size() - 2]
+		var ex_r: float = float(end_pt[0])
+		var ey_r: float = float(end_pt[1])
+		var dir_ex: float = ex_r - float(prev_pt[0])
+		var dir_ey: float = ey_r - float(prev_pt[1])
+		var dir_len: float = maxf(sqrt(dir_ex * dir_ex + dir_ey * dir_ey), 1.0e-6)
+		var el: Dictionary = out["elements"]
+		var exit_r: float = maxf(sqrt(ex_r * ex_r + ey_r * ey_r), 1.0)
+		var v_exit: float = sqrt(maxf(2.0 * (float(el.get("energy", 0.0)) + mu / exit_r), 0.0))
+		var soi_w: Dictionary = w.body_world_state(soi, sim.t)
+		var par_w: Dictionary = w.body_world_state(parent_id, sim.t)
+		var exit_wx: float = float(soi_w["x"]) + ex_r
+		var exit_wy: float = float(soi_w["y"]) + ey_r
+		var exit_wvx: float = float(soi_w["vx"]) + (dir_ex / dir_len) * v_exit
+		var exit_wvy: float = float(soi_w["vy"]) + (dir_ey / dir_len) * v_exit
+		var esc_traj: Dictionary = OrbitalMath.sample_trajectory(
+			exit_wx - float(par_w["x"]),
+			exit_wy - float(par_w["y"]),
+			exit_wvx - float(par_w["vx"]),
+			exit_wvy - float(par_w["vy"]),
+			w.body_gm(parent_id),
+			w.body_radius(parent_id),
+			w.body_soi(parent_id),
+			steps
+		)
+		out["escape_parent"] = parent_id
+		out["escape_points"] = esc_traj.get("points", [])
 	return out

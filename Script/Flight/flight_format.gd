@@ -11,7 +11,9 @@ static func dist(m: float) -> String:
 		return "%.0f m" % m
 	if a < 1000000.0:
 		return "%.2f km" % (m / 1000.0)
-	return "%s km" % group(int(roundf(m / 1000.0)))
+	if a < 1.0e9:
+		return "%s km" % group(int(roundf(m / 1000.0)))
+	return "%.2fM km" % (m / 1.0e9)
 
 
 static func speed(mps: float) -> String:

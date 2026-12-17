@@ -2,9 +2,9 @@ class_name StepTracker extends PanelContainer
 ## "STEP 1 OF 4: NOSE CONE" + four dots (Nose / Body / Fins / Engine).
 
 const NAMES := ["NOSE CONE", "BODY", "FINS", "ENGINE"]
-const ACTIVE := Color(0.95, 0.64, 0.24)
-const DONE := Color(0.40, 0.81, 0.93)
-const IDLE := Color(0.30, 0.36, 0.44)
+const ACTIVE := Color(0.92, 0.50, 0.16)
+const DONE := Color(0.34, 0.78, 0.46)
+const IDLE := Color(0.32, 0.33, 0.36)
 
 @onready var title: Label = %StepTitle
 @onready var dots: Array[Control] = [%NoseDot, %BodyDot, %FinsDot, %EngineDot]
