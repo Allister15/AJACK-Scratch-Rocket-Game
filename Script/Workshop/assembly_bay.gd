@@ -46,6 +46,9 @@ var _hover_valid: bool = false
 var _shake_time: float = 0.0
 var _clock: float = 0.0
 var _disconnected_uids: Dictionary = {}
+var _known_uids: Dictionary = {}   ## parts already on the grid, so new ones can settle in
+var _settling: Dictionary = {}     ## uid -> seconds left of the snap-in animation
+const SETTLE_TIME: float = 0.28
 
 @onready var _zones := {
 	PartData.Category.NOSE: %NoseZone,
@@ -88,6 +91,14 @@ func bind_blueprint(bp: RocketBlueprint) -> void:
 	if selected_uid != -1 and (blueprint == null or blueprint.find_part(selected_uid).is_empty()):
 		selected_uid = -1
 	_recompute_disconnected()
+	var now: Dictionary = {}
+	if blueprint != null:
+		for p: Dictionary in blueprint.parts:
+			var uid: int = int(p["uid"])
+			now[uid] = true
+			if not _known_uids.is_empty() and not _known_uids.has(uid):
+				_settling[uid] = SETTLE_TIME
+	_known_uids = now
 	_redraw()
 
 
@@ -111,6 +122,12 @@ func reset_view() -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
+	if not _settling.is_empty():
+		for uid: int in _settling.keys():
+			_settling[uid] -= delta
+			if _settling[uid] <= 0.0:
+				_settling.erase(uid)
+		_redraw()
 	if _shake_time > 0.0:
 		_shake_time = maxf(0.0, _shake_time - delta)
 		_redraw()
@@ -614,9 +631,9 @@ func _draw_grid() -> void:
 	var gh: float = float(RocketBlueprint.GRID_ROWS) * cell
 
 	# Subtle matte aerospace SFS drafting grid over bay_bg.png
-	cv.draw_rect(Rect2(origin, Vector2(gw, gh)), Color(0.055, 0.060, 0.068, 0.42))
-	var minor_col := Color(0.45, 0.48, 0.52, 0.14)
-	var major_col := Color(0.55, 0.58, 0.62, 0.28)
+	cv.draw_rect(Rect2(origin, Vector2(gw, gh)), Color(0.035, 0.042, 0.055, 0.50))
+	var minor_col := Color(0.60, 0.70, 0.82, 0.055)
+	var major_col := Color(0.60, 0.70, 0.82, 0.15)
 	for c in range(RocketBlueprint.GRID_COLS + 1):
 		var lx: float = origin.x + float(c) * cell
 		cv.draw_line(Vector2(lx, origin.y), Vector2(lx, origin.y + gh), major_col if c % 4 == 0 else minor_col, 1.0)
@@ -627,8 +644,8 @@ func _draw_grid() -> void:
 	# Symmetry center line (splits GRID_COLS evenly!)
 	var axis_x: float = origin.x + float(RocketBlueprint.GRID_COLS >> 1) * cell
 	cv.draw_line(Vector2(axis_x, origin.y), Vector2(axis_x, origin.y + gh),
-		Color(0.92, 0.50, 0.16, 0.45 if symmetry_2x else 0.16), 1.5)
-	var grid_border_col: Color = Color(0.88, 0.29, 0.25, 0.85) if (_drag_moved and _drag_in_delete) else Color(0.42, 0.45, 0.48, 0.55)
+		Color(0.92, 0.50, 0.16, 0.32 if symmetry_2x else 0.10), 1.0)
+	var grid_border_col: Color = Color(0.88, 0.29, 0.25, 0.85) if (_drag_moved and _drag_in_delete) else Color(0.60, 0.70, 0.82, 0.22)
 	cv.draw_rect(Rect2(origin, Vector2(gw, gh)), grid_border_col, false, 1.5 if (_drag_moved and _drag_in_delete) else 1.0)
 
 	# Left-gutter SFS "Drag Out to Remove" strip while moving a single placed part
@@ -671,6 +688,8 @@ func _draw_grid() -> void:
 			elif uid == _dragging_uid or uid == _drag_mirror_uid:
 				continue
 		_draw_placed_part(cv, p, origin, cell, 1.0)
+		if _settling.has(uid):
+			_draw_settle(cv, p, origin, cell, float(_settling[uid]) / SETTLE_TIME)
 		var r: Rect2i = blueprint.get_part_rect(p)
 		var screen_r := Rect2(
 			origin.x + float(r.position.x) * cell,
@@ -679,7 +698,7 @@ func _draw_grid() -> void:
 			float(r.size.y) * cell
 		)
 		if uid == selected_uid:
-			cv.draw_rect(screen_r, Color(0.92, 0.50, 0.16, 0.95), false, 2.2)
+			_draw_brackets(cv, screen_r.grow(3.0), Color(0.95, 0.55, 0.20, 0.95))
 		elif _disconnected_uids.has(uid):
 			var pulse: float = 0.55 + 0.45 * sin(_clock * 6.0)
 			cv.draw_rect(screen_r, Color(0.88, 0.29, 0.25, pulse), false, 2.0)
@@ -755,6 +774,23 @@ func _draw_delete_cursor_part(cv: Control, pd: PartData, rot: int, cursor_pos: V
 		var lbl: String = "REMOVE PAIR" if _drag_mirror_uid != -1 else "RELEASE TO REMOVE"
 		cv.draw_string(font, Vector2(pill.position.x, pill.position.y + 18.0), lbl,
 			HORIZONTAL_ALIGNMENT_CENTER, pill.size.x, 13, Color(1.0, 0.85, 0.82))
+
+
+## Corner brackets around the selected part: clear, without boxing in the artwork.
+func _draw_brackets(cv: Control, r: Rect2, c: Color) -> void:
+	var arm: float = clampf(minf(r.size.x, r.size.y) * 0.28, 6.0, 18.0)
+	for corner: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
+		var at: Vector2 = r.position + r.size * corner
+		cv.draw_line(at, at + Vector2(arm * (1.0 - 2.0 * corner.x), 0), c, 2.0)
+		cv.draw_line(at, at + Vector2(0, arm * (1.0 - 2.0 * corner.y)), c, 2.0)
+
+
+## A latch flash that closes onto a part that has just snapped into place.
+func _draw_settle(cv: Control, p: Dictionary, origin: Vector2, cell: float, left: float) -> void:
+	var r: Rect2i = blueprint.get_part_rect(p)
+	var box := Rect2(origin + Vector2(r.position) * cell, Vector2(r.size) * cell)
+	cv.draw_rect(box, Color(0.75, 0.88, 1.0, left * 0.22), true)
+	_draw_brackets(cv, box.grow(2.0 + 16.0 * left * left), Color(0.75, 0.88, 1.0, left))
 
 
 func _draw_placed_part(cv: Control, p: Dictionary, origin: Vector2, cell: float, alpha: float) -> void:

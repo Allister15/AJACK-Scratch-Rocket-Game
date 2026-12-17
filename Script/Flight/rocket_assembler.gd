@@ -188,6 +188,7 @@ static func build_spec(bp: RocketBlueprint) -> RocketSpec:
 				"width": 46.0 if is_upper else 56.0,
 				"scale": 0.9 if is_upper else 1.0,
 				"rot_rad": rot_rad,
+				"part_id": StringName(ep["part_id"]),
 			})
 
 		if eng_count == 0:

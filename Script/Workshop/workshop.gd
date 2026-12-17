@@ -77,7 +77,7 @@ func _ready() -> void:
 	test_fly_button.pressed.connect(_on_test_fly)
 	%AutoSnapToggle.toggled.connect(func(on: bool):
 		bay.auto_snap = on
-		_say("Magnetic Auto-Snap ON." if on else "Free SFS Grid mode (Auto-Snap OFF)."))
+		_say("Magnetic Auto-Snap ON." if on else "Free grid placement (Auto-Snap OFF)."))
 	%RotateToggle.toggled.connect(func(on: bool):
 		bay.placement_rot = 180 if on else 0
 		_refresh_selected_panel()
@@ -90,7 +90,7 @@ func _ready() -> void:
 		tray.show_category(step as PartData.Category)
 		_say(STEP_HINTS[step])
 	else:
-		_say("SFS Build Grid ready (%d flight stages). Drag parts freely or right-click to remove." % _bp.total_flight_stages())
+		_say("Assembly bay ready (%d flight stages). Drag parts freely or right-click to remove." % _bp.total_flight_stages())
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -141,7 +141,7 @@ func _build_sfs_inspector() -> void:
 	reset_btn.text = "RESET VIEW"
 	reset_btn.focus_mode = Control.FOCUS_NONE
 	reset_btn.theme_type_variation = &"Secondary"
-	reset_btn.add_theme_font_size_override("font_size", 13)
+	reset_btn.add_theme_font_size_override("font_size", 15)
 	reset_btn.pressed.connect(func():
 		bay.reset_view()
 		_say("Grid view centered at 100%."))
@@ -151,7 +151,7 @@ func _build_sfs_inspector() -> void:
 
 	var shdr := Label.new()
 	shdr.text = "SELECTED PART"
-	shdr.add_theme_font_size_override("font_size", 13)
+	shdr.add_theme_font_size_override("font_size", 15)
 	shdr.add_theme_color_override("font_color", Color(0.58, 0.59, 0.61))
 	v.add_child(shdr)
 
@@ -169,7 +169,7 @@ func _build_sfs_inspector() -> void:
 	_rot_btn.focus_mode = Control.FOCUS_NONE
 	_rot_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rot_btn.theme_type_variation = &"Secondary"
-	_rot_btn.add_theme_font_size_override("font_size", 13)
+	_rot_btn.add_theme_font_size_override("font_size", 15)
 	_rot_btn.pressed.connect(_on_rotate_selected)
 	act_row.add_child(_rot_btn)
 
@@ -178,14 +178,14 @@ func _build_sfs_inspector() -> void:
 	_del_btn.focus_mode = Control.FOCUS_NONE
 	_del_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_del_btn.theme_type_variation = &"Danger"
-	_del_btn.add_theme_font_size_override("font_size", 13)
+	_del_btn.add_theme_font_size_override("font_size", 15)
 	_del_btn.pressed.connect(_on_delete_selected)
 	act_row.add_child(_del_btn)
 
 	_behind_btn = Button.new()
 	_behind_btn.focus_mode = Control.FOCUS_NONE
 	_behind_btn.theme_type_variation = &"Secondary"
-	_behind_btn.add_theme_font_size_override("font_size", 13)
+	_behind_btn.add_theme_font_size_override("font_size", 15)
 	_behind_btn.visible = false
 	_behind_btn.pressed.connect(func():
 		if _behind_uid != -1:
@@ -195,8 +195,8 @@ func _build_sfs_inspector() -> void:
 	v.add_child(HSeparator.new())
 
 	var st_hdr := Label.new()
-	st_hdr.text = "DYNAMIC STAGING ORDER"
-	st_hdr.add_theme_font_size_override("font_size", 13)
+	st_hdr.text = "STAGING ORDER"
+	st_hdr.add_theme_font_size_override("font_size", 15)
 	st_hdr.add_theme_color_override("font_color", Color(0.58, 0.59, 0.61))
 	v.add_child(st_hdr)
 
@@ -211,7 +211,7 @@ func _build_sfs_inspector() -> void:
 	sc.add_child(_stage_list_box)
 
 	_conn_label = Label.new()
-	_conn_label.add_theme_font_size_override("font_size", 13)
+	_conn_label.add_theme_font_size_override("font_size", 15)
 	v.add_child(_conn_label)
 
 
@@ -483,7 +483,7 @@ func _refresh_stage_preview() -> void:
 	if plan.is_empty():
 		var empty_l := Label.new()
 		empty_l.text = "No stages yet"
-		empty_l.add_theme_font_size_override("font_size", 14)
+		empty_l.add_theme_font_size_override("font_size", 15)
 		empty_l.add_theme_color_override("font_color", Color(0.58, 0.59, 0.61))
 		_stage_list_box.add_child(empty_l)
 	else:
@@ -492,8 +492,8 @@ func _refresh_stage_preview() -> void:
 			var eng_n: int = (st["firing_engine_uids"] as Array).size()
 			var tank_n: int = (st["fuel_body_uids"] as Array).size()
 			var l := Label.new()
-			l.text = "S%d %s  (%d eng, %d tank)" % [i + 1, String(st["title"]), eng_n, tank_n]
-			l.add_theme_font_size_override("font_size", 14)
+			l.text = "%d.  %s  (%d eng, %d tank)" % [i + 1, String(st["title"]), eng_n, tank_n]
+			l.add_theme_font_size_override("font_size", 15)
 			l.add_theme_color_override("font_color", Color(0.95, 0.94, 0.91) if i == 0 else Color(0.75, 0.76, 0.78))
 			_stage_list_box.add_child(l)
 

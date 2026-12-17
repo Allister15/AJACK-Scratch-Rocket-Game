@@ -10,6 +10,7 @@ signal target_selected(body_id: StringName)
 
 enum Focus { VEHICLE, SOI, TARGET, SUN, FIT }
 
+var _globes: Dictionary = {}   ## shaded planet discs, built when first seen close up
 var sim: FlightSim
 var world: FlightWorld
 
@@ -431,10 +432,16 @@ func _draw_canvas() -> void:
 					cv.draw_arc(Vector2.ZERO, draw_r * 1.85, 0.0, TAU, 64, Color(b_col.lightened(0.35), 0.75), maxf(2.0, draw_r * 0.30), true)
 					cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				var base_col: Color = Color(0.10, 0.34, 0.66) if (bid == "earth" and rad_m / mpp > 8.0) else b_col
-				cv.draw_circle(b_pos, draw_r, base_col.darkened(0.45), true, -1.0, true)
 				var lit: Vector2 = (sun_pos - b_pos).normalized() if b_pos.distance_squared_to(sun_pos) > 1.0 else Vector2(0.7, -0.7)
-				cv.draw_circle(b_pos + lit * draw_r * 0.16, draw_r * 0.84, base_col, true, -1.0, true)
-				cv.draw_circle(b_pos + lit * draw_r * 0.38, draw_r * 0.46, Color(base_col.lightened(0.35), 0.55), true, -1.0, true)
+				if draw_r >= 9.0 and draw_r < PlanetDisc.MAX_RADIUS_PX:
+					# Built with the sun straight up, then turned to face wherever the sun is on the map.
+					if not _globes.has(bid_sn):
+						_globes[bid_sn] = PlanetDisc.new(bid_sn, world, Vector2(0.0, -1.0))
+					(_globes[bid_sn] as PlanetDisc).draw(cv, b_pos, draw_r, lit.angle() + PI * 0.5)
+				else:
+					cv.draw_circle(b_pos, draw_r, base_col.darkened(0.45), true, -1.0, true)
+					cv.draw_circle(b_pos + lit * draw_r * 0.16, draw_r * 0.84, base_col, true, -1.0, true)
+					cv.draw_circle(b_pos + lit * draw_r * 0.38, draw_r * 0.46, Color(base_col.lightened(0.35), 0.55), true, -1.0, true)
 			if is_target:
 				cv.draw_arc(b_pos, draw_r + 6.0, 0.0, TAU, 32, HudStyle.ORANGE, 1.8, true)
 
