@@ -1,13 +1,12 @@
 class_name ThrottleGauge
 extends Control
-## Vertical throttle gauge. Reads the real engine state from FlightSim; click or drag to set it.
 
 signal throttle_dragged(value: float)
 
 var sim: FlightSim
 var _dragging: bool = false
 
-const BAR_TOP: float = 30.0
+const BAR_TOP: float = 28.0
 const BAR_BOTTOM_PAD: float = 52.0
 
 
@@ -21,7 +20,7 @@ func _process(_d: float) -> void:
 
 
 func _bar_rect() -> Rect2:
-	return Rect2(30.0, BAR_TOP, 30.0, size.y - BAR_TOP - BAR_BOTTOM_PAD)
+	return Rect2(26.0, BAR_TOP, 28.0, size.y - BAR_TOP - BAR_BOTTOM_PAD)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -48,22 +47,37 @@ func _draw() -> void:
 	var f: Font = HudStyle.mono_font()
 	var r: Rect2 = _bar_rect()
 	draw_string(HudStyle.ui_font(), Vector2(0.0, 14.0), "THROTTLE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, HudStyle.MUTED)
-	draw_rect(r, Color(0.06, 0.09, 0.14, 0.95))
+	draw_rect(r, HudStyle.WELL)
+
 	var firing: bool = sim.engine_can_fire()
-	var fill_col: Color = HudStyle.CYAN if firing else Color(0.28, 0.42, 0.52)
-	if sim.fuel[sim.stage_index] <= 0.0005:
+	var no_fuel: bool = sim.fuel[sim.stage_index] <= 0.0005
+	var fill_col: Color = HudStyle.ORANGE if firing else Color(0.36, 0.38, 0.41)
+	if no_fuel:
 		fill_col = HudStyle.RED
 	var h: float = r.size.y * sim.throttle
-	draw_rect(Rect2(r.position.x, r.end.y - h, r.size.x, h), fill_col)
-	draw_rect(r, HudStyle.BORDER.lightened(0.2), false, 1.0)
-	for i in range(5):
-		var y: float = r.end.y - r.size.y * float(i) / 4.0
-		draw_line(Vector2(r.end.x + 2.0, y), Vector2(r.end.x + 8.0, y), HudStyle.MUTED, 1.0)
-		draw_string(f, Vector2(r.end.x + 11.0, y + 4.0), str(i * 25), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, HudStyle.MUTED)
+	if h > 0.5:
+		draw_rect(Rect2(r.position.x + 1.0, r.end.y - h, r.size.x - 2.0, h), fill_col)
+	draw_rect(r, HudStyle.BORDER, false, 1.0)
+
+	for i in range(9):
+		var y: float = r.end.y - r.size.y * float(i) / 8.0
+		var major: bool = i % 2 == 0
+		draw_line(Vector2(r.end.x + 2.0, y), Vector2(r.end.x + (8.0 if major else 5.0), y),
+			HudStyle.MUTED if major else Color(HudStyle.MUTED, 0.5), 1.0)
+		if major:
+			draw_string(f, Vector2(r.end.x + 11.0, y + 4.0), str((i >> 1) * 25), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, HudStyle.MUTED)
+
 	var my: float = r.end.y - h
-	draw_line(Vector2(r.position.x - 6.0, my), Vector2(r.end.x + 4.0, my), Color.WHITE, 2.0)
+	var ptr := PackedVector2Array([
+		Vector2(r.position.x - 8.0, my - 4.0),
+		Vector2(r.position.x - 1.0, my),
+		Vector2(r.position.x - 8.0, my + 4.0),
+	])
+	draw_colored_polygon(ptr, HudStyle.TEXT)
+	draw_line(Vector2(r.position.x, my), Vector2(r.end.x + 2.0, my), HudStyle.TEXT, 1.5)
+
 	draw_string(f, Vector2(0.0, size.y - 28.0), "%d%%" % int(roundf(sim.throttle * 100.0)),
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 22, HudStyle.TEXT)
-	var state_txt: String = "ENGINE ON" if firing else ("NO FUEL" if sim.fuel[sim.stage_index] <= 0.0005 else "ENGINE OFF")
-	var state_col: Color = HudStyle.GREEN if firing else (HudStyle.RED if state_txt == "NO FUEL" else HudStyle.MUTED)
-	draw_string(HudStyle.ui_font(), Vector2(0.0, size.y - 8.0), state_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, state_col)
+	var state_txt: String = "THRUST" if firing else ("EMPTY" if no_fuel else "CUTOFF")
+	var state_col: Color = HudStyle.GREEN if firing else (HudStyle.RED if no_fuel else HudStyle.MUTED)
+	draw_string(f, Vector2(0.0, size.y - 8.0), state_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, state_col)

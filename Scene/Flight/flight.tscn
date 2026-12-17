@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://bxfbwuqcver3u"]
 
-[ext_resource type="Script" path="res://Script/Flight/flight.gd" id="1_flight"]
+[ext_resource type="Script" uid="uid://ddtmb2b8umwxm" path="res://Script/Flight/flight.gd" id="1_flight"]
 
-[node name="Flight" type="Node2D"]
+[node name="Flight" type="Node2D" unique_id=1231464103]
 script = ExtResource("1_flight")

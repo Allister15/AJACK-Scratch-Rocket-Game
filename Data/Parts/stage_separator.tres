@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="PartData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Script/Core/part_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"stage_separator"
+display_name = "Stage Separator"
+category = 5
+star_cost = 0
+unlock_level = 1
+stats = {
+"fuel": 0.0,
+"kind": "vertical",
+"thrust": 0.0,
+"weight": 1.0
+}

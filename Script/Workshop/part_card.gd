@@ -46,7 +46,7 @@ func refresh() -> void:
 	state = GameState.get_part_state(part)
 	var owned := state == PartData.State.OWNED
 	icon.texture = part.icon
-	icon.modulate = Color.WHITE if owned else Color(0.5, 0.56, 0.66, 0.4)  # dimmed
+	icon.modulate = Color.WHITE if owned else Color(0.54, 0.55, 0.57, 0.4)  # dimmed
 	name_label.text = part.display_name
 	name_label.modulate.a = 1.0 if owned else 0.7
 	owned_label.visible = owned

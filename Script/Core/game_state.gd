@@ -1,6 +1,4 @@
 extends Node
-## Autoload name: GameState
-## Single source of truth. UI never owns data; it listens to these signals.
 
 signal stars_changed(value: int)
 signal bolts_changed(value: int)
@@ -11,40 +9,49 @@ signal blueprint_changed
 
 const SAVE_PATH := "user://save.json"
 const PARTS_DIR := "res://Data/Parts/"
-## In unlock order: landing on one opens the next. Ids match Data/solar_system.json.
-const DESTINATIONS: Array[StringName] = [&"moon", &"mars", &"venus"]
+## All flyable destinations in the continuous solar system. Ids match Data/solar_system.json.
+const DESTINATIONS: Array[StringName] = [
+	&"moon", &"mars", &"venus", &"mercury", &"ceres",
+	&"jupiter", &"saturn", &"uranus", &"neptune", &"pluto", &"sun",
+]
 
 var player_name := "CAPTAIN LEO"
-var stars := 1420: set = _set_stars     # demo values from the mockups
+var stars := 1420: set = _set_stars
 var bolts := 350: set = _set_bolts
 var level := 1
-var xp := 40                            # demo value so the XP bar isn't empty
-var owned: Dictionary = {}              # part id -> true (bought parts)
-var blueprint := RocketBlueprint.new()  # the rocket the player flies
-var parts: Dictionary = {}              # part id -> PartData
-var destination: StringName = &"moon"   # where the next flight is headed
-var visited: Dictionary = {}            # destination id -> true (landed there)
+var xp := 40
+var owned: Dictionary = {}
+var blueprint := RocketBlueprint.new()
+var parts: Dictionary = {}
+var destination: StringName = &"moon"
+var visited: Dictionary = {}
 
 func _ready() -> void:
 	_load_parts()
-	blueprint = _starter_rocket()   # fresh saves start with this rocket
+	blueprint = _starter_rocket()
 	load_game()
 
 func _starter_rocket() -> RocketBlueprint:
 	var bp := RocketBlueprint.new()
-	bp.set_part(PartData.Category.NOSE, &"red_cone")
-	bp.set_part(PartData.Category.BODY, &"patchwork_body")
-	bp.set_part(PartData.Category.FINS, &"swept_red")
-	bp.set_part(PartData.Category.ENGINE, &"double_nozzle")
+	# Clean 2-stage SFS starter rocket centered on cols 10..13 of the 24x40 build grid:
+	# Top stage: Nose + Composite Body + Single Bell wrapped inside Stage Separator
+	# Bottom stage: Classic Body + Swept Fins + Twin Bell engine
+	bp.add_part(&"red_cone", 10, 10)
+	bp.add_part(&"patchwork_body", 10, 13)
+	bp.add_part(&"single_nozzle", 10, 18)
+	bp.add_part(&"stage_separator", 10, 18)
+	bp.add_part(&"classic_body", 10, 20)
+	bp.add_part(&"swept_red", 10, 21)
+	bp.add_part(&"double_nozzle", 10, 25)
 	return bp
 
-# ---------- parts ----------
 func _load_parts() -> void:
 	for file in DirAccess.get_files_at(PARTS_DIR):
-		var f := file.trim_suffix(".remap")  # exported builds rename resources
+		var f := file.trim_suffix(".remap")
 		if f.ends_with(".tres"):
 			var p := load(PARTS_DIR + f) as PartData
 			if p:
+				SeparatorArt.apply_part_textures(p)
 				parts[p.id] = p
 
 func get_part(id: StringName) -> PartData:
@@ -77,7 +84,6 @@ func try_buy(p: PartData) -> bool:
 	save_game()
 	return true
 
-# ---------- progression ----------
 func xp_needed() -> int:
 	return 100 * level
 
@@ -91,8 +97,7 @@ func add_xp(amount: int) -> void:
 	save_game()
 
 func is_destination_unlocked(id: StringName) -> bool:
-	var i := DESTINATIONS.find(id)
-	return i == 0 or (i > 0 and visited.has(DESTINATIONS[i - 1]))
+	return DESTINATIONS.has(id) or id == &"earth"
 
 ## The destination after `id`, or &"" if it was the last one.
 func next_destination(id: StringName) -> StringName:
@@ -121,7 +126,6 @@ func _set_bolts(v: int) -> void:
 	bolts = maxi(v, 0)
 	bolts_changed.emit(bolts)
 
-# ---------- save / load ----------
 func save_game() -> void:
 	var data := {
 		"name": player_name, "stars": stars, "bolts": bolts,
@@ -155,5 +159,7 @@ func load_game() -> void:
 	var dest := StringName(str(d.get("destination", "moon")))
 	destination = dest if is_destination_unlocked(dest) else DESTINATIONS[0]
 	var bp_data: Variant = d.get("blueprint", {})
-	if bp_data is Dictionary:
-		blueprint = RocketBlueprint.from_dict(bp_data)
+	if bp_data is Dictionary and not (bp_data as Dictionary).is_empty():
+		var loaded_bp: RocketBlueprint = RocketBlueprint.from_dict(bp_data)
+		if not loaded_bp.parts.is_empty():
+			blueprint = loaded_bp

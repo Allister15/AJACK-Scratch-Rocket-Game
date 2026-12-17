@@ -24,7 +24,7 @@ theme_override_constants/separation = 10
 layout_mode = 2
 theme_override_fonts/font = SubResource("FontVariation_npcra")
 theme_override_font_sizes/font_size = 22
-theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+theme_override_colors/font_color = Color(0.95, 0.94, 0.91, 1)
 text = "CURRENT VEHICLE"
 vertical_alignment = 1
 
@@ -36,7 +36,7 @@ mouse_filter = 2
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 18
-theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
+theme_override_colors/font_color = Color(0.58, 0.59, 0.61, 1)
 text = "Nose"
 vertical_alignment = 1
 
@@ -44,7 +44,7 @@ vertical_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
-theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+theme_override_colors/font_color = Color(0.95, 0.94, 0.91, 1)
 text = "Not fitted"
 vertical_alignment = 1
 
@@ -56,7 +56,7 @@ mouse_filter = 2
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 18
-theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
+theme_override_colors/font_color = Color(0.58, 0.59, 0.61, 1)
 text = "Body"
 vertical_alignment = 1
 
@@ -64,7 +64,7 @@ vertical_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
-theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+theme_override_colors/font_color = Color(0.95, 0.94, 0.91, 1)
 text = "Not fitted"
 vertical_alignment = 1
 
@@ -76,7 +76,7 @@ mouse_filter = 2
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 18
-theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
+theme_override_colors/font_color = Color(0.58, 0.59, 0.61, 1)
 text = "Fins"
 vertical_alignment = 1
 
@@ -84,7 +84,7 @@ vertical_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
-theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+theme_override_colors/font_color = Color(0.95, 0.94, 0.91, 1)
 text = "Not fitted"
 vertical_alignment = 1
 
@@ -96,7 +96,7 @@ mouse_filter = 2
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 18
-theme_override_colors/font_color = Color(0.6, 0.67, 0.76, 1)
+theme_override_colors/font_color = Color(0.58, 0.59, 0.61, 1)
 text = "Engine"
 vertical_alignment = 1
 
@@ -104,6 +104,6 @@ vertical_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
-theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+theme_override_colors/font_color = Color(0.95, 0.94, 0.91, 1)
 text = "Not fitted"
 vertical_alignment = 1

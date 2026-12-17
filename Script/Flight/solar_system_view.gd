@@ -66,16 +66,16 @@ func _body_px(b: Dictionary) -> float:
 func _draw() -> void:
 	if sim == null or _bodies.is_empty():
 		return
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.012, 0.02, 0.04, 0.98))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.032, 0.035, 0.040, 0.98))
 	for i in range(_stars.size()):
-		draw_circle(_stars[i] * size, 0.7 + 0.5 * float(i % 3 == 0), Color(0.8, 0.88, 1.0, 0.18 + 0.12 * float(i % 4)))
+		draw_circle(_stars[i] * size, 0.7 + 0.5 * float(i % 3 == 0), Color(0.88, 0.89, 0.90, 0.16 + 0.12 * float(i % 4)))
 	var centre: Vector2 = size * 0.5 + pan
 
 	for b in _bodies:
 		var on_route: bool = b["id"] == "earth" or b["id"] == String(sim.world.dest_id)
 		var r: float = _orbit_px(b)
 		draw_arc(centre, r, 0.0, TAU, clampi(int(r * 0.6), 64, 360),
-			Color(HudStyle.CYAN, 0.45) if on_route else Color(0.55, 0.65, 0.8, 0.20), 1.2, true)
+			Color(HudStyle.ORANGE, 0.48) if on_route else Color(0.55, 0.57, 0.60, 0.20), 1.2, true)
 
 	for i in range(7):
 		draw_circle(centre, (16.0 + i * 5.0) * lerpf(1.0, zoom, 0.35), Color(1.0, 0.72, 0.25, 0.07))
@@ -90,7 +90,7 @@ func _draw() -> void:
 		if b["id"] == "earth":
 			# the Moon would be inside Earth's dot at this scale, so it gets a small orbit of its own
 			var ring: float = _body_px(b) + 9.0 * lerpf(1.0, zoom, 0.6)
-			var ma: float = sim.world.dest_phase0 if sim.world.dest_id == &"moon" else 1.15
+			var ma: float = 0.85
 			var mp: Vector2 = p + Vector2(cos(ma), -sin(ma)) * ring
 			draw_arc(p, ring, 0.0, TAU, 48, Color(0.8, 0.85, 0.95, 0.35), 1.0, true)
 			draw_circle(mp, 2.6 * lerpf(1.0, zoom, 0.35), Color("#cbd5e1"), true, -1.0, true)
@@ -99,7 +99,7 @@ func _draw() -> void:
 				_name_body("moon", "MOON", mp, 5.0 * lerpf(1.0, zoom, 0.35))
 
 	_draw_route(spots)
-	draw_string(HudStyle.ui_font(), Vector2(16.0, 22.0), "MAP  ·  SOLAR SYSTEM  (distances compressed)",
+	draw_string(HudStyle.ui_font(), Vector2(16.0, 22.0), "SOLAR SYSTEM CHART (distances compressed)",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, HudStyle.MUTED)
 
 
@@ -145,16 +145,20 @@ func _label(at: Vector2, text: String, col: Color, centred: bool = false, font_s
 	var font: Font = HudStyle.ui_font()
 	if centred:
 		at.x -= font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x * 0.5
-	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 4, Color(0.01, 0.02, 0.04, 0.9))
+	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 4, Color(0.02, 0.022, 0.026, 0.92))
 	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, col)
 
 
 ## Dashed line from Earth to the destination, with the rocket as far along it as it really is.
 func _draw_route(spots: Dictionary) -> void:
+	var key: String = String(sim.world.dest_id)
+	if not spots.has("earth") or not spots.has(key):
+		return
 	var from: Vector2 = spots["earth"]
-	var to: Vector2 = spots[String(sim.world.dest_id)]
+	var to: Vector2 = spots[key]
 	draw_dashed_line(from, to, Color(HudStyle.AMBER, 0.7), 1.5, 6.0, true, true)
-	var total: float = sim.world.dest_orbit_radius - sim.world.earth_radius - sim.world.dest_radius
+	var dest_b: Dictionary = sim.world.get_body(sim.world.dest_id)
+	var total: float = maxf(float(dest_b.get("orbit_radius_m", 1.0e7)), 1.0)
 	var at: Vector2 = from.lerp(to, clampf(1.0 - sim.dest_surface_dist / total, 0.0, 1.0))
 	var dir: Vector2 = (to - from).normalized()
 	var side: Vector2 = dir.orthogonal()

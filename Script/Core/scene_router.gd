@@ -6,7 +6,7 @@ var _transitioning := false
 
 func _ready() -> void:
 	layer = 100
-	_fade.color = Color(0.04, 0.06, 0.16, 0.0)
+	_fade.color = Color(0.03, 0.032, 0.036, 0.0)
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fade)
 	_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

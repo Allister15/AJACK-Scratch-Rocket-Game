@@ -1,7 +1,7 @@
 class_name PartData extends Resource
 ## One rocket part. Create one .tres per part in res://Data/Parts/
 
-enum Category { NOSE, BODY, FINS, ENGINE, STICKER }
+enum Category { NOSE, BODY, FINS, ENGINE, STICKER, SEPARATOR }
 enum State { OWNED, BUYABLE, LEVEL_LOCKED }
 
 @export var id: StringName
