@@ -437,8 +437,25 @@ static func build_spec(bp: RocketBlueprint) -> RocketSpec:
 			if island.is_empty():
 				continue
 			var ib: Rect2 = _bounds_of_uids(bp, island)
+			var isl_min_heat: float = 99999.0
+			var isl_shield: bool = false
+			for duid_v in island:
+				var dp: Dictionary = bp.find_part(int(duid_v))
+				if dp.is_empty():
+					continue
+				var dpd: PartData = GameState.get_part(StringName(dp["part_id"]))
+				if dpd == null:
+					continue
+				if dpd.stat_b("is_heat_shield", false):
+					isl_shield = true
+				isl_min_heat = minf(isl_min_heat, dpd.stat_f("heat_limit", 1300.0))
+			var isl_lim: float = 2600.0 if isl_shield else clampf(isl_min_heat, 950.0, 1300.0)
 			stage_spec.detach_uid_lists.append(island)
 			stage_spec.detach_offsets_px.append(ib.get_center())
+			stage_spec.detach_radii_px.append(clampf(maxf(ib.size.x, ib.size.y) * 0.36, 52.0, 260.0))
+			stage_spec.detach_half_sizes_px.append(Vector2(maxf(ib.size.x * 0.5, 36.0), maxf(ib.size.y * 0.5, 36.0)))
+			stage_spec.detach_heat_limits_k.append(isl_lim)
+			stage_spec.detach_has_shield.append(isl_shield)
 
 		var sep_imp: float = 0.0
 		for s_uid_v in sep_uids:

@@ -65,16 +65,23 @@ func _ready() -> void:
 
 	world_view = FlightWorldView.new()
 	world_view.name = "WorldView"
+	world_view.z_index = 0
 	add_child(world_view)
 	world_view.setup(sim, cam, world)
 
-	add_child(fx.back)
 	debris_layer = Node2D.new()
 	debris_layer.name = "Debris"
+	debris_layer.z_index = 1
 	add_child(debris_layer)
 
+	fx.back.z_index = 4
+	add_child(fx.back)
+
 	rocket = RocketAssembler.build_visual(GameState.blueprint, spec)
+	rocket.z_index = 5
 	add_child(rocket)
+
+	fx.front.z_index = 22
 	add_child(fx.front)
 	fx.setup(sim, cam, world, rocket, spec)
 
@@ -222,9 +229,10 @@ func _sync_visuals(dt: float = 0.0) -> void:
 		sim.alt * cam.zoom / s)
 	for d in sim.debris:
 		if d.node != null:
-			d.node.position = cam.to_screen(d.x, d.y)
+			d.node.position = cam.debris_screen_pos(sim.x, sim.y, d.x, d.y)
 			d.node.scale = Vector2(s, s)
 			d.node.rotation = cam.node_rotation(d.angle)
+			RocketVisual.update_debris_burn(d.node, d, dt)
 
 
 func _drain_graveyard() -> void:
@@ -367,7 +375,19 @@ func _on_flight_event(id: StringName, data: Dictionary) -> void:
 		&"debris_impact":
 			var d: FlightDebris = data.get("debris")
 			if d != null and d.node != null and is_instance_valid(d.node) and d.node.position.length() < 6000.0:
-				fx.debris_hit(d.x, d.y)
+				var dp: Vector2 = cam.debris_world_pos(sim.x, sim.y, d.x, d.y)
+				fx.debris_hit(dp.x, dp.y)
+		&"debris_exploded":
+			var ex: float = float(data.get("x", sim.x))
+			var ey: float = float(data.get("y", sim.y))
+			var rad_px: float = float(data.get("radius_px", 90.0))
+			var ep: Vector2 = cam.debris_world_pos(sim.x, sim.y, ex, ey)
+			var scr_p: Vector2 = cam.to_screen(ep.x, ep.y)
+			var on_screen_near: bool = scr_p.distance_to(cam.centre()) < 2800.0
+			if on_screen_near:
+				fx.debris_explode(ep.x, ep.y, clampf(rad_px / 110.0, 0.55, 1.25))
+				if _boom_audio.stream != null:
+					_boom_audio.play()
 
 
 func _on_stage_separation(data: Dictionary) -> void:
@@ -383,11 +403,11 @@ func _on_stage_separation(data: Dictionary) -> void:
 		var d: FlightDebris = item["debris"]
 		var uids: Array = item["uids"]
 		var off_px: Vector2 = item["offset_px"]
-		var node: Node2D = rocket.detach_uids(uids, off_px)
+		var node: Node2D = rocket.detach_uids(uids, off_px, d.half_size_px if d != null else Vector2(75.0, 90.0))
 		if node != null and d != null:
 			d.node = node
 			debris_layer.add_child(node)
-			node.position = cam.to_screen(d.x, d.y)
+			node.position = cam.debris_screen_pos(sim.x, sim.y, d.x, d.y)
 			node.scale = Vector2(cam.rocket_scale(), cam.rocket_scale())
 			node.rotation = cam.node_rotation(d.angle)
 
@@ -399,6 +419,8 @@ func _on_stage_separation(data: Dictionary) -> void:
 	var sub: String = "%s jettisoned" % st.title
 	if bool(data.get("ignite", false)):
 		sub += ", %s active" % next_st.title
+	elif kind != &"radial_pair" and bool(data.get("has_next_engine", false)):
+		sub += " — press SPACE to ignite %s" % next_st.title
 	hud.notify(heading, Level.SUCCESS, sub)
 
 

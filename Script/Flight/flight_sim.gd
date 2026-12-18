@@ -13,9 +13,9 @@ const DRAG_K: float = 0.00015
 const MAX_SUBSTEP: float = 0.02
 const MAX_STEPS_PER_FRAME: int = 8000
 const WARP_LEVELS: Array[int] = [1, 10, 100, 1000, 10000, 100000, 500000, 1000000]
-const SEPARATION_SPEED: float = 1.6
-const RADIAL_SEP_SPEED: float = 3.2
-const SEPARATION_KICK: float = 0.7
+const SEPARATION_SPEED: float = 5.2
+const RADIAL_SEP_SPEED: float = 7.8
+const SEPARATION_KICK: float = 1.8
 const MAX_DEBRIS: int = 8
 const LAND_MAX_VERT: float = 6.0
 const LAND_MAX_HORIZ: float = 3.0
@@ -284,15 +284,20 @@ func do_stage() -> bool:
 		d.x = x + rx_v * right_m + fx * forward_m
 		d.y = y + ry_v * right_m + fy * forward_m
 		d.angle = angle
+		d.radius_px = st.detach_radii_px[k] if k < st.detach_radii_px.size() else 85.0
+		d.half_size_px = st.detach_half_sizes_px[k] if k < st.detach_half_sizes_px.size() else Vector2(75.0, 90.0)
+		d.heat_k = heat_k
+		d.heat_limit_k = st.detach_heat_limits_k[k] if k < st.detach_heat_limits_k.size() else 1250.0
+		d.has_heat_shield = st.detach_has_shield[k] if k < st.detach_has_shield.size() else false
 		if st.detach_kind == &"radial_pair":
 			var side_sign: float = -1.0 if d_px.x < -1.0 else (1.0 if d_px.x > 1.0 else (1.0 if (k % 2) == 1 else -1.0))
-			d.vx = vx + rx_v * (side_sign * RADIAL_SEP_SPEED) - fx * 0.9
-			d.vy = vy + ry_v * (side_sign * RADIAL_SEP_SPEED) - fy * 0.9
-			d.spin = -side_sign * 0.75
+			d.vx = vx + rx_v * (side_sign * RADIAL_SEP_SPEED) - fx * 2.4
+			d.vy = vy + ry_v * (side_sign * RADIAL_SEP_SPEED) - fy * 2.4
+			d.spin = -side_sign * 0.42
 		else:
 			d.vx = vx - fx * SEPARATION_SPEED
 			d.vy = vy - fy * SEPARATION_SPEED
-			d.spin = randf_range(-0.45, 0.45)
+			d.spin = randf_range(-0.32, 0.32)
 		debris.append(d)
 		detached_items.append({"debris": d, "uids": uid_list, "offset_px": off_px})
 
@@ -321,16 +326,26 @@ func do_stage() -> bool:
 		_stow_chute()
 	if warp_index > 0:
 		warp_index = 0
-	var ignite: bool = throttle_on and fuel[stage_index] > 0.0005 and next_st.thrust_kn > 0.0
-	if throttle_on and not ignite:
-		throttle_on = false
-		_shutdown_reason = "FUEL DEPLETED"
+	var ignite: bool = false
+	if st.detach_kind == &"radial_pair":
+		# Core engine keeps running when dropping side boosters (already lit)
+		ignite = throttle_on and fuel[stage_index] > 0.0005 and next_st.thrust_kn > 0.0
+		if throttle_on and not ignite:
+			throttle_on = false
+			_shutdown_reason = "FUEL DEPLETED"
+	else:
+		# Vertical separation starts the newly exposed upper engine OFF (like SFS) so the spent stage
+		# detaches and falls cleanly; turning the thruster ON while debris is still underneath detonates it!
+		if throttle_on:
+			throttle_on = false
+			_shutdown_reason = "STAGE SEPARATION"
 	flight_event.emit(&"stage_sep", {
 		"items": detached_items,
 		"from": from_idx,
 		"to": stage_index,
 		"kind": st.detach_kind,
 		"ignite": ignite,
+		"has_next_engine": next_st.thrust_kn > 0.0 and fuel[stage_index] > 0.0005,
 	})
 	return true
 
@@ -548,7 +563,22 @@ func _choose_step(remaining: float) -> float:
 func _substep(h: float) -> float:
 	if state == State.FLYING:
 		return _flying_step(h)
+	if state == State.CRASHED:
+		return _crashed_step(h)
 	return _grounded_step(h)
+
+
+## Keeps crashed/burned-up vehicles right at the exact destruction site (mid-air or surface)
+## instead of calling _place_on_surface() and teleporting back to the launchpad.
+func _crashed_step(h: float) -> float:
+	ang_vel = 0.0
+	burn_intensity = 0.0
+	char_rate = 0.0
+	thrust_now = 0.0
+	accel_proper = 0.0
+	t += h
+	_step_debris(h)
+	return h
 
 
 func _eval_accel(px: float, py: float, pvx: float, pvy: float, tx: float, ty: float, eval_t: float) -> void:
@@ -835,18 +865,103 @@ func _clear_debris() -> void:
 
 
 func _step_debris(h: float) -> void:
+	var firing: bool = engine_can_fire() and throttle > 0.08 and warp_index == 0 and state == State.FLYING
+	var st: RocketSpec.StageSpec = _stage(stage_index) if (firing and spec != null and not spec.stages.is_empty()) else null
+	var fx: float = cos(angle)
+	var fy: float = sin(angle)
+	var rx_v: float = fy
+	var ry_v: float = -fx
+
 	var i: int = debris.size() - 1
 	while i >= 0:
 		var d: FlightDebris = debris[i]
 		d.step(world, ref_body, t, h)
+		if d.alive and d.age > 0.05 and st != null and not st.flame_points.is_empty():
+			_check_debris_plume_hit(d, st, fx, fy, rx_v, ry_v, h)
+		elif d.alive and d.plume_heat > 0.0:
+			d.plume_heat = maxf(0.0, d.plume_heat - h * 0.75)
 		if not d.alive:
-			flight_event.emit(&"debris_impact", {"debris": d, "body": d.impact_body})
+			if d.exploded:
+				flight_event.emit(&"debris_exploded", {
+					"debris": d, "x": d.x, "y": d.y, "radius_px": d.radius_px, "reason": d.exploded_reason,
+				})
+			else:
+				flight_event.emit(&"debris_impact", {"debris": d, "body": d.impact_body})
 			graveyard.append(d)
 			debris.remove_at(i)
 		elif d.age > 1800.0:
 			graveyard.append(d)
 			debris.remove_at(i)
 		i -= 1
+
+
+## Checks if a detached stage/part genuinely passes directly underneath a turned-on thruster's
+## hot exhaust jet using oriented bounding-box projection; parts beside the hull or with engines off
+## are never hit and simply detach and fall cleanly.
+func _check_debris_plume_hit(
+	d: FlightDebris, st: RocketSpec.StageSpec,
+	fx: float, fy: float, rx_v: float, ry_v: float, h: float
+) -> void:
+	var dx_m: float = d.x - x
+	var dy_m: float = d.y - y
+	var fwd_m: float = dx_m * fx + dy_m * fy
+	var right_m: float = dx_m * rx_v + dy_m * ry_v
+	# Debris center in active rocket's blueprint-pixel frame (origin = st.center_px, +Y = aft/down)
+	var d_rel_px := Vector2(right_m / RocketAssembler.PX_TO_M, -fwd_m / RocketAssembler.PX_TO_M)
+	# Debris OBB axes in active rocket's local blueprint-pixel frame (relative rotation = -(d.angle - angle))
+	var rel_rot: float = angle - d.angle
+	var dax := Vector2(cos(rel_rot), sin(rel_rot))
+	var day := Vector2(-sin(rel_rot), cos(rel_rot))
+	var he: Vector2 = d.half_size_px
+
+	var max_hit: float = 0.0
+	var blast_dir_x: float = -fx
+	var blast_dir_y: float = -fy
+	for fp_v in st.flame_points:
+		var fp: Dictionary = fp_v
+		var noz_px: Vector2 = (fp["pos"] as Vector2) - st.center_px
+		var rot_rad: float = float(fp.get("rot_rad", 0.0))
+		var sc: float = maxf(float(fp.get("scale", 1.0)), 0.65)
+		var sx: float = absf(float(fp.get("scale_x", 1.0)))
+		var pid: StringName = fp.get("part_id", &"")
+		var noz_info: Array = EnginePlume.nozzles_of(pid)
+		var noz_offsets: Array = noz_info[0]
+		var bell_r: float = float(noz_info[1]) * 0.58 * sx
+		var max_bell_x: float = 0.0
+		for bx_v in noz_offsets:
+			max_bell_x = maxf(max_bell_x, absf(float(bx_v)) * sx)
+		var jet_base_hw: float = clampf(max_bell_x + bell_r, 34.0, 128.0)
+
+		var p_dir := Vector2(0.0, 1.0).rotated(rot_rad)
+		var p_perp := Vector2(p_dir.y, -p_dir.x)
+		var rel: Vector2 = d_rel_px - noz_px
+		var along: float = rel.dot(p_dir)
+		var obb_along: float = absf(dax.dot(p_dir)) * he.x + absf(day.dot(p_dir)) * he.y
+		var obb_perp: float = absf(dax.dot(p_perp)) * he.x + absf(day.dot(p_perp)) * he.y
+		var p_len: float = (420.0 + 680.0 * throttle) * sc
+		# Strictly UNDER the thruster nozzle exit (not beside the rocket body above the nozzle!)
+		if along <= 12.0 or (along - obb_along) > p_len:
+			continue
+		var across: float = absf(rel.dot(p_perp))
+		var core_hw: float = jet_base_hw + 0.06 * along
+		if across <= core_hw + obb_perp * 0.35:
+			var prox: float = clampf(1.0 - along / maxf(p_len + obb_along, 1.0), 0.22, 1.0)
+			if prox > max_hit:
+				max_hit = prox
+				var pl_w: Vector2 = Vector2(rx_v * p_dir.x - fx * p_dir.y, ry_v * p_dir.x - fy * p_dir.y).normalized()
+				blast_dir_x = pl_w.x
+				blast_dir_y = pl_w.y
+	if max_hit > 0.0:
+		var push: float = 12.0 * throttle * max_hit * h
+		d.vx += blast_dir_x * push
+		d.vy += blast_dir_y * push
+		d.plume_heat += h * (5.8 * throttle * max_hit)
+		if d.plume_heat >= 1.0:
+			d.alive = false
+			d.exploded = true
+			d.exploded_reason = &"plume"
+	else:
+		d.plume_heat = maxf(0.0, d.plume_heat - h * 0.75)
 
 
 func _record_trail() -> void:

@@ -9,6 +9,7 @@ signal blueprint_changed
 
 const SAVE_PATH := "user://save.json"
 const PARTS_DIR := "res://Data/Parts/"
+
 ## All flyable destinations in the continuous solar system. Ids match Data/solar_system.json.
 const DESTINATIONS: Array[StringName] = [
 	&"moon", &"mars", &"venus", &"mercury", &"ceres",

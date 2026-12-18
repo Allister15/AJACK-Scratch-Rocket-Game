@@ -49,6 +49,10 @@ class StageSpec extends RefCounted:
 	var detach_kind: StringName = &"none"      ## &"none" | &"vertical" | &"radial_pair"
 	var detach_uid_lists: Array = []           ## Array of Array[int] part UIDs (one per tumbling debris island)
 	var detach_offsets_px: Array[Vector2] = [] ## blueprint grid-pixel center of each detached debris island
+	var detach_radii_px: Array[float] = []     ## blueprint grid-pixel bounding radius of each detached debris island
+	var detach_half_sizes_px: Array[Vector2] = [] ## blueprint grid-pixel OBB half-extents of each detached island
+	var detach_heat_limits_k: Array[float] = [] ## thermal destruction threshold (K) of each detached island
+	var detach_has_shield: Array[bool] = []    ## true if the detached island carries a Heat Shield
 	var sep_flash_px: Array[Vector2] = []      ## blueprint grid-pixel centers for separation spark bursts
 	var flame_points: Array = []               ## Array of {"pos": Vector2, "width": float, "scale": float, "rot_rad": float}
 	var part_names: Array[String] = []
