@@ -1,6 +1,6 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://b2pjhcdk2oa44"]
 
-[ext_resource type="Script" path="res://Script/Core/rocket_view.gd" id="1_srnbl"]
+[ext_resource type="Script" uid="uid://dijbssfbi7r8g" path="res://Script/Core/rocket_view.gd" id="1_srnbl"]
 
 [node name="RocketView" type="Node2D" unique_id=540762331]
 script = ExtResource("1_srnbl")

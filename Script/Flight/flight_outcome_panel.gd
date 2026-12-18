@@ -91,14 +91,17 @@ func show_crash(report: Dictionary) -> void:
 	var notes: Array[String] = []
 	for r in report.get("reasons", []):
 		notes.append(String(r))
-	if not bool(report.get("chute", false)) and float(report.get("v_vert", 0.0)) > FlightSim.LAND_MAX_VERT:
-		notes.append("Tip: slow below %.0f m/s, then press P to deploy the parachute." % FlightSim.CHUTE_MAX_SPEED)
+	if bool(report.get("has_gear", false)) and not bool(report.get("gear_ready", false)):
+		notes.append("Tip: landing gear was retracted — press G to extend legs before touchdown!")
+	elif not bool(report.get("overheat", false)) and not bool(report.get("chute", false)) and float(report.get("v_vert", 0.0)) > FlightSim.LAND_MAX_VERT:
+		notes.append("Tip: brake with your engine, deploy landing gear [G], or open a parachute [P] in atmospheres.")
+	var subtitle: String = "THERMAL OVERHEAT" if bool(report.get("overheat", false)) else "TOUCHDOWN OUTSIDE SAFE LIMITS"
 	var body: String = String(report.get("body", "")).to_upper()
 	var stats: Array = [
 		["Location", body],
 		["Mission elapsed time", FlightFormat.met(float(report.get("met", 0.0)), true)],
 	]
-	_present("VEHICLE LOST", HudStyle.RED, "TOUCHDOWN OUTSIDE SAFE LIMITS", stats, notes, [
+	_present("VEHICLE LOST", HudStyle.RED, subtitle, stats, notes, [
 		["RESTART MISSION", HudStyle.ORANGE, true, func(): restart_pressed.emit()],
 		["MAIN MENU", HudStyle.BORDER_HI, false, func(): menu_pressed.emit()],
 	])

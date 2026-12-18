@@ -7,7 +7,7 @@ Look: shaded aerospace hardware, one key light from the upper right, a cool rim 
 left, no outlines. Shapes are drawn as supersampled masks and lit with numpy. File names and canvas
 sizes are what the scenes and Data/Parts/*.tres reference, so keep them when changing the art.
 """
-import math, os
+import json, math, os, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -359,6 +359,839 @@ def gen_parts():
         save(fit_icon(sp), "Assets", "Parts", pid + "_icon.png")
 
 
+# ------------------------------------------------------------------ SFS 24-PART HARDWARE SUITE
+def decal_on(a, m, text, cx, cy, size, col, hull_cx=180.0, hull_hw=150.0, alpha=.9, vertical=False):
+    f = ImageFont.truetype(P("Assets", "UI", "Fonts", "BarlowCondensed-SemiBold.ttf"), int(size * S))
+    b = f.getbbox(text)
+    t = Image.new("L", (b[2] - b[0] + 8, b[3] - b[1] + 8), 0)
+    ImageDraw.Draw(t).text((4 - b[0], 4 - b[1]), text, font=f, fill=255)
+    if vertical:
+        t = t.rotate(90, expand=True)
+    full = Image.new("L", (a.w * S, a.h * S), 0)
+    full.paste(t, (int(cx * S - t.width / 2), int(cy * S - t.height / 2)))
+    k, _ = cyl((a.x - hull_cx) / hull_hw)
+    a.put(m * np.asarray(full, np.float32) / 255, np.asarray(col, np.float32) * np.clip(k, .2, 1)[..., None], alpha)
+
+
+def bolt_head(a, cx, cy, r=2.6, col=STEEL):
+    d = np.hypot(a.x - cx, a.y - cy)
+    a.put(d < r + 1.2, (8, 10, 14), .55)
+    u = np.clip((a.x - cx) / max(r, .5), -1, 1)
+    a.put(d < r, lit(col, u, .7, 18))
+    a.put((d < r * .62) & (np.abs(a.y - cy) < .75), (12, 14, 18), .65)
+
+
+def hatch_panel(a, m, x0, y0, x1, y1, cx, hw, col, r=4, gloss=.48):
+    hm = m * a.rect(x0, y0, x1, y1, r)
+    a.put(m * a.rect(x0 - 1.5, y0 - 1.5, x1 + 1.5, y1 + 1.5, r + 1), (8, 10, 14), .55)
+    u = (a.x - cx) / hw
+    a.put(hm, lit(col, u, gloss, 22))
+    a.put(hm * (a.y < y0 + 2.2), (255, 255, 255), .20)
+    a.put(hm * (a.y > y1 - 2.2), (0, 0, 0), .35)
+    for bx in (x0 + 5, x1 - 5):
+        for by in (y0 + 5, y1 - 5):
+            a.put(hm * a.ell(bx, by, 1.5), (14, 16, 20), .65)
+
+
+def ell_porthole(a, cx, cy, rx, ry, warm=True, bezel=6.0):
+    dn = np.hypot((a.x - cx) / rx, (a.y - cy) / ry)
+    bo = np.hypot((a.x - cx) / (rx + bezel), (a.y - cy) / (ry + bezel))
+    bi = np.hypot((a.x - cx) / (rx + 1.8), (a.y - cy) / (ry + 1.8))
+    ang = (a.x - cx) / max(rx, 1.0) * .55 - (a.y - cy) / max(ry, 1.0) * .83
+    a.put(bo < 1.06, (0, 0, 0), .35)
+    bez = (146 + 84 * ang)[..., None] * np.array([.94, .97, 1.0], np.float32)
+    a.put(bo < 1.0, np.clip(bez, 30, 250))
+    a.put(bi < 1.0, np.clip(248 - bez * 1.15, 18, 200))
+    g = np.clip(.5 - ang * .45, 0, 1)[..., None]
+    top, bot = ((255, 210, 142), (118, 64, 24)) if warm else ((62, 104, 138), (10, 18, 30))
+    a.put(dn < 1.0, lerp(np.array(bot, np.float32), np.array(top, np.float32), 1 - g))
+    crescent = (dn < .86) & (np.hypot((a.x - cx + rx * .20) / rx, (a.y - cy - ry * .22) / ry) > .88)
+    a.put(crescent, (242, 249, 255), .55)
+
+
+def tube(a, p0, p1, radius, col, gloss=.78, end_caps=True):
+    """3D cylindrically shaded metallic strut/pipe from p0 to p1."""
+    x0, y0 = p0
+    x1, y1 = p1
+    dx, dy = x1 - x0, y1 - y0
+    L = max(math.hypot(dx, dy), 1e-4)
+    tx, ty = dx / L, dy / L
+    # Perpendicular normal oriented roughly upper-right
+    nx, ny = -ty, tx
+    if nx * .6 - ny * .8 < 0:
+        nx, ny = -nx, -ny
+    px, py = a.x - x0, a.y - y0
+    along = px * tx + py * ty
+    perp = px * nx + py * ny
+    if end_caps:
+        clamped = np.clip(along, 0.0, L)
+        dist = np.hypot(a.x - (x0 + tx * clamped), a.y - (y0 + ty * clamped))
+    else:
+        dist = np.where((along >= 0) & (along <= L), np.abs(perp), radius + 4.0)
+    m = np.clip((radius - dist) * S + .5, 0, 1)
+    u = np.clip(perp / max(radius, .5), -1, 1)
+    a.put(m, lit(col, u, gloss, 22))
+    return m
+
+
+def bell_nozzle(a, cx, w, y0, y1, col, throat_ratio=.40, exp_p=1.9, heat_tint=(26, 2, -14),
+                ring_step=.12, glow=None, gloss=.9, stiff_ys=()):
+    t = np.clip((a.y - y0) / max(y1 - y0, 1.0), 0, 1)
+    hw = w * (throat_ratio + (1.0 - throat_ratio) * (1.0 - (1.0 - t) ** exp_p)) / 2.0
+    m = np.clip((hw - np.abs(a.x - cx)) * S + .5, 0, 1) * ((a.y >= y0) & (a.y <= y1))
+    u = (a.x - cx) / np.maximum(hw, .5)
+    heat = np.clip((t - .28) / .72, 0, 1)[..., None] * np.array(heat_tint, np.float32)
+    a.put(m, np.clip(lit(col, u, gloss, 16) + heat, 0, 255))
+    for k in np.arange(.12, .96, ring_step):
+        a.put(m * (np.abs(a.y - lerp(y0, y1, k)) < .75), (6, 8, 12), .46)
+    for k in stiff_ys:
+        ry_s = lerp(y0, y1, k)
+        bm = m * (np.abs(a.y - ry_s) < 2.2)
+        a.put(bm, lit(STEEL, u, .85, 16))
+        a.put(m * (np.abs(a.y - (ry_s + 2.4)) < 1.0), (0, 0, 0), .42)
+    ry = max(4.0, w * .068)
+    ex = a.ell(cx, y1 - 1, w / 2.0, ry)
+    a.put(ex, lit(STEEL, (a.x - cx) / max(w / 2.0, 1.0), .82))
+    a.put(a.ell(cx, y1 - .5, max(2.0, w / 2.0 - 3.2), max(1.5, ry - 2.0)), glow or (12, 12, 15))
+
+
+def sfs_nose(kind):
+    h = 140 if kind == "nose_blunt" else (200 if kind == "nose_rounded" else 228)
+    a = Art(360, h)
+    cx = 180.0
+    t = np.clip(a.y / float(h), 0, 1)
+    if kind == "nose_rounded":
+        hw = 150.0 * np.sqrt(np.maximum(0, 1.0 - (1.0 - t) ** 2.0)) ** .92
+        base = (198, 58, 48)
+    elif kind == "nose_pointed":
+        # Sleek supersonic Mach cone with machined pitot probe tip
+        t_body = np.clip((a.y - 22.0) / (h - 22.0), 0, 1)
+        hw = np.where(a.y < 22.0, 3.2 + 5.0 * (a.y / 22.0), 8.2 + 141.8 * (t_body ** .86))
+        base = (48, 136, 186)
+    elif kind == "nose_blunt":
+        hw = 150.0 * np.sqrt(np.maximum(0, 1.0 - (1.0 - t) ** 2.6)) ** .76
+        base = (66, 75, 88)
+    elif kind == "nose_ogive":
+        hw = 150.0 * np.sqrt(np.maximum(0, 1.0 - (1.0 - t) ** 2.0)) ** 1.06
+        base = (206, 138, 38)
+    hw = np.maximum(hw, .4)
+    u = np.clip((a.x - cx) / hw, -1, 1)
+    ang = np.arcsin(u)
+    m = np.clip((hw - np.abs(a.x - cx)) * S + .5, 0, 1)
+
+    if kind == "nose_blunt":
+        # Ceramic TPS thermal tile mosaic across blunt heat-shield cap
+        pal = np.array([(58, 66, 78), (70, 79, 92), (62, 70, 82), (76, 85, 98), (52, 60, 72)], np.float32)
+        iy = np.clip(a.y // 20.0, 0, 6).astype(int)
+        ix = np.floor((ang + math.pi / 2 + (iy % 2) * .16) / (math.pi / 7)).astype(int)
+        col = pal[(ix * 5 + iy * 3) % 5]
+        a.put(m, lit(col, u, .38, 22))
+        # Scorched ablative copper-bronze stagnation apex
+        apex_k = np.clip(1.0 - a.y / 36.0, 0, 1)
+        a.put(m * (a.y < 36.0), lit((134, 72, 42), u, .52, 20), alpha=apex_k * .85)
+        for y_tile in range(20, 118, 20):
+            seam(a, m, y_tile, u, 1.1, .50)
+        for i in range(1, 7):
+            xk = cx + hw * math.sin(-math.pi / 2 + i * math.pi / 7)
+            a.put(m * (a.y < 118) * (np.abs(a.x - xk) < .65), (8, 10, 14), .42)
+        ring(a, cx, 150, 118, 140, (118, 126, 136), .82)
+        rivets(a, m, 129, cx, 144, 18, 2.0)
+        return a.done()
+
+    a.put(m, lit(base, u, .55, 24))
+    part = lambda y0, y1, col, g=.65: a.put(m * ((a.y >= y0) & (a.y < y1)), lit(col, u, g))
+
+    if kind == "nose_rounded":
+        part(0, 22, STEEL, .92)
+        part(114, 124, WHITE, .45)
+        part(130, 135, WHITE, .45)
+        seam(a, m, 22, u); seam(a, m, 84, u); seam(a, m, 144, u)
+        hatch_panel(a, m, 212, 148, 246, 170, cx, 150.0, (176, 52, 44), r=3)
+        ring(a, cx, 150, 180, 200, GRAPHITE, .65)
+        rivets(a, m, 190, cx, 144, 20, 1.6)
+    elif kind == "nose_pointed":
+        part(0, 56, STEEL, .95)
+        part(136, 141, GRAPHITE, .5)
+        part(141, 154, WHITE, .45)
+        part(154, 159, GRAPHITE, .5)
+        seam(a, m, 56, u); seam(a, m, 108, u); seam(a, m, 174, u)
+        a.put(m * (a.y > 56) * (a.y < 208) * (np.abs(u - .06) < 1.0 / np.maximum(hw, 10.0)), (10, 14, 18), .35)
+        rivets(a, m, 180, cx, 120, 14, 1.3)
+        ring(a, cx, 150, 208, 228, STEEL, .85)
+        rivets(a, m, 218, cx, 144, 20, 1.6)
+    elif kind == "nose_ogive":
+        part(0, 56, WHITE, .55)
+        part(148, 162, GRAPHITE, .60)
+        part(162, 167, (230, 174, 72), .85)
+        seam(a, m, 56, u, 1.6); seam(a, m, 108, u); seam(a, m, 148, u, 1.6)
+        # Fairing clam-shell split seam + latch clips
+        a.put(m * (a.y > 56) * (a.y < 208) * (np.abs(a.x - cx) < .9), (12, 14, 18), .52)
+        for ly in (82, 128, 184):
+            a.put(m * a.rect(cx - 5, ly - 2.5, cx + 5, ly + 2.5, 1), lit(STEEL, (a.x - cx) / 150.0, .85))
+        ring(a, cx, 150, 208, 228, STEEL, .82)
+        rivets(a, m, 218, cx, 144, 20, 1.6)
+    return a.done()
+
+
+def sfs_capsule(kind):
+    a = Art(360, 228)
+    cx = 180.0
+    # Full 300px interface width (x=30..330) so Noses, Parachutes, Heat Shields & Tanks stack 100% flush
+    hw = np.full_like(a.y, 150.0)
+    u = np.clip((a.x - cx) / hw, -1, 1)
+    m = a.rect(30, 0, 330, 228)
+
+    if kind == "capsule_basic":
+        col = np.zeros(a.x.shape + (3,), np.float32)
+        col[:] = WHITE
+        col[a.y >= 174] = GRAPHITE
+        col[(a.y >= 167) & (a.y < 174)] = ORANGE
+        col[a.y < 30] = (196, 202, 210)
+        a.put(m, lit(col, u, .48, 24))
+        seam(a, m, 30, u); seam(a, m, 166, u, 1.6)
+        rivets(a, m, 37, cx, 144, 22, 1.4)
+        # Side RCS attitude thruster pods
+        for side in (-1, 1):
+            px0 = cx + side * 124 - 11
+            px1 = cx + side * 124 + 11
+            pm = m * a.rect(px0, 38, px1, 74, 4)
+            a.put(pm, lit(GRAPHITE, u, .55))
+            for ny in (48, 64):
+                a.put(pm * a.ell(cx + side * 124, ny, 4.2, 4.8), (14, 16, 20), .9)
+                a.put(pm * a.ell(cx + side * 124, ny, 2.5, 3.0), (38, 44, 52), .6)
+        # Dual angled cockpit viewports
+        for side in (-1, 1):
+            vx = cx + side * 66
+            vy = 94.0
+            rx, ry = 28.0, 18.0
+            a.put(m * a.rect(vx - rx - 5, vy - ry - 5, vx + rx + 5, vy + ry + 5, 9), (10, 12, 16), .40)
+            bm = m * a.rect(vx - rx - 4, vy - ry - 4, vx + rx + 4, vy + ry + 4, 8)
+            a.put(bm, lit(STEEL, u, .82, 18))
+            gm = m * a.rect(vx - rx, vy - ry, vx + rx, vy + ry, 5)
+            grad = np.clip((a.y - (vy - ry)) / (2 * ry), 0, 1)[..., None]
+            glass = lerp(np.array([46, 86, 122], np.float32), np.array([12, 22, 36], np.float32), grad)
+            a.put(gm, glass)
+            # Warm flight-deck glow along bottom of viewport + crisp reflection streak
+            warm_g = np.clip((a.y - (vy + 4)) / 14.0, 0, 1)[..., None] * np.array([120, 74, 28], np.float32)
+            a.put(gm, np.clip(glass + warm_g, 0, 255))
+            streak = gm * (np.abs((a.x - vx) * .7 + (a.y - vy) * .7 + 8) < 4.5)
+            a.put(streak, (235, 246, 255), .42)
+        # Central crew EVA hatch panel
+        hatch_panel(a, m, 152, 122, 208, 162, cx, 150.0, (206, 212, 220), r=5)
+        a.put(m * a.rect(192, 138, 202, 146, 2), lit(GRAPHITE, u, .6))
+        decal_on(a, m, "CMD", 180, 56, 20, GRAPHITE, alpha=.78)
+        ring(a, cx, 150, 0, 14, STEEL, .85)
+        ring(a, cx, 150, 212, 228, STEEL, .85)
+        rivets(a, m, 220, cx, 144, 20, 1.5)
+
+    elif kind == "capsule_science":
+        col = np.zeros(a.x.shape + (3,), np.float32)
+        col[:] = (52, 60, 72)
+        col[a.y < 42] = (170, 178, 190)
+        col[(a.y >= 42) & (a.y < 170)] = (36, 152, 178)
+        col[a.y >= 170] = (158, 168, 180)
+        a.put(m, lit(col, u, .66, 20))
+        # Gold MLI thermal-foil instrument pockets on left & right flanks
+        for fx0, fx1 in ((46, 108), (252, 314)):
+            fm = m * a.rect(fx0, 58, fx1, 152, 5)
+            a.put(m * a.rect(fx0 - 2, 56, fx1 + 2, 154, 6), (10, 12, 16), .55)
+            crinkle = 14.0 * np.sin(a.x * .65 + a.y * .42) * np.cos(a.x * .35 - a.y * .55)
+            foil = np.clip(np.array(GOLD, np.float32) + crinkle[..., None], 0, 255)
+            a.put(fm, lit(foil, u, .95, 12))
+            for sy in (86, 122):
+                a.put(fm * (np.abs(a.y - sy) < 1.0), (40, 28, 10), .5)
+        seam(a, m, 42, u, 1.6); seam(a, m, 170, u, 1.6)
+        rivets(a, m, 49, cx, 144, 20, 1.4)
+        # Central optical atmospheric spectrometer dome
+        d = np.hypot(a.x - cx, a.y - 105.0)
+        r_lens = 36.0
+        a.put(d < r_lens + 11, (0, 0, 0), .42)
+        a.put(d < r_lens + 9, lit(STEEL, u, .88, 18))
+        a.put(d < r_lens + 3, lit(GRAPHITE, u, .65, 22))
+        grad = np.clip(.5 - ((a.x - cx) * .55 - (a.y - 105.0) * .83) / (2.0 * r_lens), 0, 1)[..., None]
+        lens = lerp(np.array([10, 48, 66], np.float32), np.array([62, 212, 232], np.float32), 1 - grad)
+        a.put(d < r_lens, lens)
+        # Concentric internal aperture ring + lens highlight
+        a.put((d < r_lens * .62) & (d > r_lens * .50), (14, 34, 48), .55)
+        a.put(d < r_lens * .26, (6, 18, 28), .75)
+        glare = (d < r_lens - 4) & (np.hypot(a.x - cx + 9, a.y - 105.0 - 9) > r_lens - 2)
+        a.put(glare, (235, 252, 255), .68)
+        for i in range(12):
+            th = i * math.pi / 6
+            a.put(a.ell(cx + (r_lens + 6.0) * math.cos(th), 105.0 + (r_lens + 6.0) * math.sin(th), 1.5), (16, 20, 26), .75)
+        decal_on(a, m, "SCI-PROBE", 180, 192, 20, GRAPHITE, alpha=.82)
+        ring(a, cx, 150, 0, 14, GRAPHITE, .75)
+        ring(a, cx, 150, 212, 228, GRAPHITE, .75)
+        rivets(a, m, 220, cx, 144, 20, 1.5)
+
+    elif kind == "capsule_cargo":
+        col = np.zeros(a.x.shape + (3,), np.float32)
+        col[:] = (52, 58, 68)
+        col[(a.y >= 24) & (a.y < 184)] = (212, 108, 40)
+        # Industrial hazard diagonal caution band at lower bumper (y=184..206)
+        stripe = ((np.floor((a.x + a.y) / 14.0) % 2) == 0) & (a.y >= 186) & (a.y < 204)
+        col[(a.y >= 184) & (a.y < 208)] = GRAPHITE
+        col[stripe] = (216, 158, 44)
+        a.put(m, lit(col, u, .46, 24))
+        seam(a, m, 24, u, 1.8); seam(a, m, 184, u, 1.8)
+        # Recessed twin armored cargo bay doors
+        dm = m * a.rect(92, 48, 268, 166, 6)
+        a.put(m * a.rect(89, 45, 271, 169, 7), (8, 10, 14), .60)
+        door_col = np.zeros(a.x.shape + (3,), np.float32)
+        door_col[:] = (178, 92, 36)
+        # Horizontal structural corrugation ribs on cargo doors
+        rib_band = ((a.y - 54) % 22) < 6
+        door_col[rib_band] = (148, 76, 30)
+        a.put(dm, lit(door_col, u, .42, 24))
+        # Center vertical door split + heavy steel locking clamp bar
+        a.put(dm * (np.abs(a.x - cx) < 2.2), (10, 12, 16), .75)
+        a.put(dm * a.rect(cx - 10, 92, cx + 10, 122, 3), lit(STEEL, u, .85))
+        for hy in (68, 146):
+            for hx in (96, 264):
+                a.put(m * a.rect(hx - 7, hy - 5, hx + 7, hy + 5, 2), lit(STEEL, u, .80))
+        # Small armored viewport on top-right cargo header + gold thermal louver on left
+        ell_porthole(a, 294, 108, 11, 16, warm=True, bezel=3.5)
+        for ly in range(74, 144, 12):
+            a.put(m * a.rect(52, ly, 78, ly + 5, 1), lit(GOLD, u, .85))
+        decal_on(a, m, "CARGO", 180, 34, 18, WHITE, alpha=.88)
+        ring(a, cx, 150, 0, 14, STEEL, .82)
+        ring(a, cx, 150, 210, 228, STEEL, .82)
+        rivets(a, m, 219, cx, 144, 20, 1.6)
+    return a.done()
+
+
+def sfs_tank(kind):
+    if kind == "tank_slim":
+        a = Art(180, 304)
+        cx, hw = 90.0, 75.0
+        u = np.clip((a.x - cx) / hw, -1, 1)
+        m = a.rect(15, 0, 165, 304)
+        col = np.zeros(a.x.shape + (3,), np.float32)
+        col[:] = (184, 210, 226)
+        col[(a.y < 32) | (a.y > 270)] = (36, 56, 82)
+        col[(a.y >= 36) & (a.y < 43)] = (54, 146, 192)
+        col[(a.y >= 260) & (a.y < 266)] = (54, 146, 192)
+        a.put(m, lit(col, u, .58, 22))
+        for y in (94, 160, 226):
+            seam(a, m, y, u, 1.3); rivets(a, m, y + 6, cx, 72, 14, 1.2)
+        # Slim cryogenic conduit on shadow side
+        a.put(a.rect(32, 34, 41, 268, 2), lit((136, 162, 180), u - .1, .35))
+        a.put(a.rect(41, 34, 43, 268), (0, 0, 0), .35)
+        decal_on(a, m, "10T", 124, 128, 26, (30, 52, 78), hull_cx=cx, hull_hw=hw, alpha=.85, vertical=True)
+        a.put(m * np.clip(1 - a.y / 12, 0, 1), (0, 0, 0), .42)
+        ring(a, cx, hw, 0, 12, STEEL, .85)
+        ring(a, cx, hw, 290, 304, STEEL, .85)
+        return a.done()
+
+    h = {"tank_small": 152, "tank_medium": 228, "tank_large": 380, "tank_windowed": 228}[kind]
+    a = Art(360, h)
+    cx, hw = 180.0, 150.0
+    u = np.clip((a.x - cx) / hw, -1, 1)
+    ang = np.arcsin(u)
+    m = a.rect(30, 0, 330, h)
+    col = np.zeros(a.x.shape + (3,), np.float32)
+
+    if kind == "tank_small":
+        col[:] = (226, 230, 236)
+        col[(a.y >= 12) & (a.y < 26)] = GRAPHITE
+        col[(a.y >= 28) & (a.y < 34)] = ORANGE
+        col[(a.y >= 124) & (a.y < 138)] = GRAPHITE
+        a.put(m, lit(col, u, .45, 26))
+        seam(a, m, 76, u, 1.4)
+        rivets(a, m, 69, cx, 146, 24, 1.3)
+        rivets(a, m, 83, cx, 146, 24, 1.3)
+        a.put(a.rect(58, 28, 70, 124, 3), lit((178, 184, 192), u - .1, .28))
+        a.put(a.rect(70, 28, 72, 124), (0, 0, 0), .35)
+        hatch_panel(a, m, 150, 48, 210, 102, cx, hw, (206, 212, 220), r=4)
+        decal_on(a, m, "6T", 258, 54, 28, GRAPHITE, alpha=.82)
+        ring(a, cx, hw, 0, 12, STEEL, .82)
+        ring(a, cx, hw, 138, 152, STEEL, .82)
+
+    elif kind == "tank_medium":
+        col[:] = (218, 223, 230)
+        # Saturn-style graphite roll-pattern checker band near top
+        col[(a.y >= 14) & (a.y < 46) & (np.floor((ang + 9) / .5236) % 2 == 0)] = GRAPHITE
+        col[(a.y >= 50) & (a.y < 57)] = ORANGE
+        col[(a.y >= 196) & (a.y < 214)] = GRAPHITE
+        a.put(m, lit(col, u, .46, 25))
+        # Subtle vertical stringer fluting in central barrel
+        flute = np.cos((ang + math.pi / 2) * 18.0) * .045
+        mid_m = m * ((a.y >= 92) & (a.y < 168))
+        a.put(mid_m, np.clip(a.rgb * (1.0 + flute[..., None]), 0, 255))
+        for y in (92, 168):
+            seam(a, m, y, u, 1.5); rivets(a, m, y + 7, cx, 146, 26, 1.3)
+        a.put(a.rect(58, 48, 72, 208, 3), lit((172, 178, 186), u - .1, .30))
+        a.put(a.rect(72, 48, 74, 208), (0, 0, 0), .35)
+        for cy_c in (74, 128, 182):
+            a.put(a.rect(54, cy_c - 3, 76, cy_c + 3, 1), lit(STEEL, u, .8))
+        # Recessed inspection port
+        d_p = np.hypot(a.x - cx, a.y - 130.0)
+        a.put(d_p < 19, lit(STEEL, u, .8))
+        a.put(d_p < 14, lit((174, 180, 188), u, .5))
+        decal_on(a, m, "14T", 262, 130, 32, GRAPHITE, alpha=.84, vertical=True)
+        ring(a, cx, hw, 0, 12, STEEL, .84)
+        ring(a, cx, hw, 214, 228, STEEL, .84)
+
+    elif kind == "tank_large":
+        rng = np.random.default_rng(17)
+        grain = np.repeat(rng.normal(0, 3.2, (h * S // 2, 1)), 2, 0).astype(np.float32)
+        col[:] = (194, 202, 212)
+        col[(a.y >= 14) & (a.y < 46)] = GRAPHITE
+        col[(a.y >= 48) & (a.y < 59)] = ORANGE
+        col[(a.y >= 330) & (a.y < 366)] = GRAPHITE
+        col[(a.y >= 298) & (a.y < 330) & (np.floor((ang + 9) / .5236) % 2 == 0)] = GRAPHITE
+        col = np.clip(col + grain[..., None], 0, 255)
+        a.put(m, lit(col, u, .66, 18))
+        # Stacked heavy-lift barrel weld rings + rivets
+        for y in (84, 166, 248, 328):
+            ring(a, cx, hw, y - 4, y + 4, (162, 170, 180), .78)
+            rivets(a, m, y + 10, cx, 146, 26, 1.3)
+        # Twin heavy external cryogenic downcomer pipes on shadow side
+        for px0, px1 in ((50, 62), (66, 75)):
+            a.put(a.rect(px0, 48, px1, 354, 3), lit((150, 158, 168), u - .12, .45))
+            a.put(a.rect(px1, 48, px1 + 2, 354), (0, 0, 0), .38)
+        for cy_c in (110, 206, 290):
+            a.put(a.rect(47, cy_c - 4, 79, cy_c + 4, 1), lit(STEEL, u, .82))
+        hatch_panel(a, m, 146, 184, 214, 232, cx, hw, (170, 178, 188), r=4)
+        decal_on(a, m, "30T", 262, 208, 38, GRAPHITE, alpha=.86, vertical=True)
+        ring(a, cx, hw, 0, 14, STEEL, .86)
+        ring(a, cx, hw, 366, 380, STEEL, .86)
+
+    elif kind == "tank_windowed":
+        col[:] = (224, 229, 235)
+        col[(a.y >= 42) & (a.y < 138)] = (50, 82, 114)
+        col[(a.y >= 138) & (a.y < 143)] = ORANGE
+        col[(a.y >= 202) & (a.y < 214)] = GRAPHITE
+        a.put(m, lit(col, u, .48, 25))
+        seam(a, m, 42, u, 1.6); seam(a, m, 143, u, 1.6)
+        rivets(a, m, 34, cx, 146, 24, 1.3)
+        rivets(a, m, 151, cx, 146, 24, 1.3)
+        # Panoramic crew observation windows (center + 2 perspective side portholes)
+        porthole(a, cx, 90.0, 27.0, warm=True)
+        ell_porthole(a, 94.0, 90.0, 15.0, 23.0, warm=True, bezel=5.0)
+        ell_porthole(a, 266.0, 90.0, 15.0, 23.0, warm=True, bezel=5.0)
+        hatch_panel(a, m, 150, 160, 210, 196, cx, hw, (206, 212, 218), r=4)
+        decal_on(a, m, "HAB", 264, 178, 22, GRAPHITE, alpha=.80)
+        ring(a, cx, hw, 0, 12, STEEL, .84)
+        ring(a, cx, hw, 214, 228, STEEL, .84)
+
+    a.put(m * np.clip(1 - a.y / 14, 0, 1), (0, 0, 0), .42)
+    return a.done()
+
+
+def sfs_engine(kind):
+    h = 120 if kind == "engine_basic" else 152
+    a = Art(360, h)
+    cx = 180.0
+
+    def thrust_plate(x0, x1, y1=22, c=GRAPHITE):
+        m_p = a.rect(x0, 0, x1, y1, 3)
+        a.put(m_p, lit(c, (a.x - cx) / max((x1 - x0) / 2.0, 1.0), .58))
+        a.put(a.rect(x0, y1 - 4, x1, y1), (0, 0, 0), .42)
+        rivets(a, m_p, y1 * .45, cx, (x1 - x0) * .46, max(8, int((x1 - x0) / 18)), 1.4)
+
+    if kind == "engine_basic":
+        # Gimbal actuator struts behind/beside nozzle throat
+        tube(a, (108, 16), (138, 48), 4.0, STEEL, .85)
+        tube(a, (252, 16), (222, 48), 4.0, STEEL, .85)
+        bell_nozzle(a, cx, 158, 16, 112, (116, 122, 134), throat_ratio=.42, exp_p=1.85,
+                    heat_tint=(24, 6, -12), ring_step=.14, stiff_ys=(.42,))
+        thrust_plate(86, 274, 20, GRAPHITE)
+
+    elif kind == "engine_mid":
+        # Turbopump gas-generator exhaust pipe descending on left side
+        tube(a, (94, 22), (82, 122), 7.5, (82, 86, 94), .75, end_caps=False)
+        a.put(a.ell(82, 122, 7.5, 2.8), (14, 14, 18))
+        tube(a, (262, 22), (242, 66), 5.2, STEEL, .82)
+        bell_nozzle(a, cx, 214, 22, 144, (92, 98, 110), throat_ratio=.38, exp_p=2.0,
+                    heat_tint=(38, 8, -16), ring_step=.10, stiff_ys=(.34, .68))
+        thrust_plate(44, 316, 26, (52, 58, 68))
+
+    elif kind == "engine_cluster":
+        # Armored triple-bell core cluster: outer bells first, center bell foreground
+        bell_nozzle(a, 82, 108, 24, 142, (108, 98, 92), throat_ratio=.42, exp_p=1.85,
+                    heat_tint=(36, 10, -14), ring_step=.13, stiff_ys=(.48,))
+        bell_nozzle(a, 278, 108, 24, 142, (108, 98, 92), throat_ratio=.42, exp_p=1.85,
+                    heat_tint=(36, 10, -14), ring_step=.13, stiff_ys=(.48,))
+        bell_nozzle(a, cx, 122, 20, 148, (124, 110, 100), throat_ratio=.42, exp_p=1.9,
+                    heat_tint=(42, 12, -16), ring_step=.12, stiff_ys=(.46,))
+        thrust_plate(32, 328, 28, (48, 54, 62))
+        # Flight-orange thermal heat-baffle trim along thrust skirt
+        a.put(a.rect(34, 4, 326, 10, 1), lit(ORANGE, (a.x - cx) / 148.0, .55))
+
+    elif kind == "engine_wide":
+        # Deep-space high-expansion vacuum bell with cryo-blue anodized manifold
+        tube(a, (74, 18), (112, 56), 4.8, STEEL, .86)
+        tube(a, (286, 18), (248, 56), 4.8, STEEL, .86)
+        bell_nozzle(a, cx, 276, 22, 145, (68, 78, 96), throat_ratio=.32, exp_p=2.3,
+                    heat_tint=(12, 16, 26), ring_step=.09, glow=(18, 42, 68), gloss=.92,
+                    stiff_ys=(.32, .62, .84))
+        # Gold radiation-stiffening bands on vacuum nozzle
+        t = np.clip((a.y - 22.0) / 123.0, 0, 1)
+        hw = 276.0 * (.32 + .68 * (1 - (1 - t) ** 2.3)) / 2.0
+        bm = np.clip((hw - np.abs(a.x - cx)) * S + .5, 0, 1) * ((a.y >= 22) & (a.y <= 145))
+        u = (a.x - cx) / np.maximum(hw, .5)
+        for k in (.32, .62, .84):
+            a.put(bm * (np.abs(a.y - lerp(22, 145, k)) < 1.8), lit(GOLD, u, .92, 16))
+        thrust_plate(50, 310, 24, (42, 114, 164))
+        a.put(a.rect(80, 0, 280, 8, 2), lit(STEEL, (a.x - cx) / 100.0, .85))
+    return a.done()
+
+
+def sfs_special(kind):
+    if kind == "parachute":
+        a = Art(360, 76)
+        cx, hw = 180.0, 150.0
+        u = np.clip((a.x - cx) / hw, -1, 1)
+        m = a.rect(30, 0, 330, 76)
+        col = np.zeros(a.x.shape + (3,), np.float32)
+        col[:] = WHITE
+        col[(a.y >= 12) & (a.y < 64)] = (196, 48, 40)
+        col[(a.y >= 12) & (a.y < 64) & (np.abs(a.x - cx) > 102)] = GRAPHITE
+        a.put(m, lit(col, u, .48, 24))
+        # White canopy dome emblem + deployment seam lines
+        seam(a, m, 38, u, 1.3, .55)
+        canopy = m * ((np.hypot((a.x - cx) / 28.0, (a.y - 40.0) / 18.0) <= 1.0) & (a.y <= 40.0))
+        a.put(canopy, lit(WHITE, u, .45), .92)
+        for sx in (-20, -8, 8, 20):
+            tube(a, (cx + sx, 40), (cx, 57), 1.3, WHITE, .4, end_caps=False)
+        for bx in (72, 108, 252, 288):
+            bolt_head(a, bx, 38, 3.0, STEEL)
+        ring(a, cx, hw, 0, 11, STEEL, .85)
+        ring(a, cx, hw, 65, 76, STEEL, .85)
+        rivets(a, m, 5.5, cx, 144, 20, 1.3)
+        rivets(a, m, 70.5, cx, 144, 20, 1.3)
+        return a.done()
+
+    if kind == "separator":
+        # Solid opaque flight-orange & gunmetal interstage decoupler (Workshop applies 45% alpha live!)
+        a = Art(360, 152)
+        cx, hw = 180.0, 150.0
+        u = np.clip((a.x - cx) / hw, -1, 1)
+        ang = np.arcsin(u)
+        m = a.rect(30, 0, 330, 152)
+        col = np.zeros(a.x.shape + (3,), np.float32)
+        col[:] = (58, 64, 74)
+        col[(a.y >= 24) & (a.y < 58)] = (218, 106, 34)
+        a.put(m, lit(col, u, .58, 22))
+        # Vertical structural stiffening ribs on lower gunmetal barrel
+        rib = np.cos((ang + math.pi / 2) * 20.0) * .09
+        low_m = m * ((a.y >= 58) & (a.y < 138))
+        a.put(low_m, np.clip(a.rgb * (1.0 + rib[..., None]), 0, 255))
+        # Pyrotechnic dashed separation groove along y=41
+        dash = (np.floor((ang + math.pi / 2) * 14.0) % 2) == 0
+        a.put(m * ((np.abs(a.y - 41.0) < 1.8) & dash), (12, 14, 18), .85)
+        seam(a, m, 24, u, 1.6); seam(a, m, 58, u, 1.6)
+        # Centered embossed separation badge with upward arrow chevron
+        hatch_panel(a, m, 146, 70, 214, 126, cx, hw, (206, 212, 220), r=4, gloss=.65)
+        arrow = a.poly([(180, 80), (200, 106), (190, 106), (190, 118), (170, 118), (170, 106), (160, 106)])
+        a.put(m * arrow, lit((218, 106, 34), u, .55))
+        ring(a, cx, hw, 0, 14, STEEL, .86)
+        ring(a, cx, hw, 138, 152, STEEL, .86)
+        rivets(a, m, 7, cx, 144, 20, 1.4)
+        rivets(a, m, 145, cx, 144, 20, 1.4)
+        return a.done()
+
+    if kind == "booster_side":
+        a = Art(180, 380)
+        cx, hw_b = 90.0, 75.0
+        # Aerodynamic ogive SRB nose cone (y=0..66) + cylindrical segmented casing (y=66..328)
+        t_n = np.clip(a.y / 66.0, 0, 1)
+        hw_n = np.maximum(hw_b * np.sqrt(np.maximum(0, 1.0 - (1.0 - t_n) ** 2.0)) ** 1.05, .4)
+        hw = np.where(a.y < 66.0, hw_n, hw_b)
+        u = np.clip((a.x - cx) / hw, -1, 1)
+        m_body = np.clip((hw - np.abs(a.x - cx)) * S + .5, 0, 1) * (a.y <= 334.0)
+
+        # Solid motor nozzle at bottom (drawn beneath aft skirt)
+        bell_nozzle(a, cx, 116, 326, 376, (86, 90, 98), throat_ratio=.44, exp_p=1.8,
+                    heat_tint=(30, 8, -14), ring_step=.16)
+
+        col = np.zeros(a.x.shape + (3,), np.float32)
+        col[:] = (232, 226, 212)   # iconic warm SRB ivory-cream
+        col[a.y < 14] = STEEL
+        col[(a.y >= 74) & (a.y < 90)] = ORANGE
+        col[(a.y >= 90) & (a.y < 96)] = GRAPHITE
+        col[(a.y >= 282) & (a.y < 296)] = ORANGE
+        col[(a.y >= 312) & (a.y <= 334)] = GRAPHITE
+        a.put(m_body, lit(col, u, .45, 25))
+        seam(a, m_body, 66, u, 1.6)
+        # Three bolted SRB field-joint rings
+        for y in (134, 200, 266):
+            ring(a, cx, hw_b, y - 4, y + 4, (176, 178, 182), .75)
+            rivets(a, m_body, y + 8, cx, 72, 14, 1.2)
+        # Vertical ignition conduit on shadow side
+        a.put(m_body * a.rect(28, 72, 37, 312, 2), lit((182, 178, 168), u - .12, .28))
+        a.put(m_body * a.rect(37, 72, 39, 312), (0, 0, 0), .35)
+        # Nose separation motor louver band & panel seam
+        seam(a, m_body, 38, u, 1.2)
+        for sx in (-36, -24, 24, 36):
+            a.put(m_body * a.rect(cx + sx - 3.5, 53, cx + sx + 3.5, 59, 1), (22, 26, 32), .78)
+        decal_on(a, m_body, "SRB", 122, 168, 26, GRAPHITE, hull_cx=cx, hull_hw=hw_b, alpha=.84, vertical=True)
+        ring(a, cx, hw_b, 326, 336, STEEL, .82)
+        return a.done()
+
+    if kind == "heat_shield":
+        a = Art(360, 76)
+        cx = 180.0
+        # Upper titanium mating ring (y=0..22, hw=150) + curved heavy ablative belly (y=20..75)
+        t_b = np.clip((a.y - 22.0) / 53.0, 0, 1)
+        hw_belly = 152.0 * np.sqrt(np.maximum(0, 1.0 - (t_b ** 2.8) * .30))
+        hw = np.where(a.y < 22.0, 150.0, hw_belly)
+        u = np.clip((a.x - cx) / np.maximum(hw, 1.0), -1, 1)
+        ang = np.arcsin(u)
+        m_top = a.rect(30, 0, 330, 22)
+        # Curved lower bowl silhouette
+        y_bot = 74.0 - 11.0 * (u ** 4.0)
+        m_belly = np.clip((hw_belly - np.abs(a.x - cx)) * S + .5, 0, 1) * np.clip((y_bot - a.y) * S + .5, 0, 1) * (a.y >= 18.0)
+
+        # Ablative phenolic-amber / burnt-sienna thermal shield with scorched lower lip
+        char_k = np.clip((a.y - 26.0) / 48.0, 0, 1)[..., None]
+        abl_col = lerp(np.array([138, 66, 38], np.float32), np.array([62, 30, 20], np.float32), char_k)
+        # Subtle TPS ablative brick shading variation
+        ix = np.floor((ang + math.pi / 2) / (math.pi / 10)).astype(int)
+        iy = np.clip((a.y - 20.0) // 18.0, 0, 3).astype(int)
+        tile_var = (((ix * 3 + iy * 5) % 3) - 1) * 7.0
+        abl_col = np.clip(abl_col + tile_var[..., None], 0, 255)
+        a.put(m_belly, lit(abl_col, u, .32, 24))
+        # Tile seam lines across ablative shield
+        for yt in (38, 56):
+            seam(a, m_belly, yt, u, 1.1, .52)
+        for i in range(1, 10):
+            xk = cx + hw_belly * math.sin(-math.pi / 2 + i * math.pi / 10)
+            a.put(m_belly * (np.abs(a.x - xk) < .65), (14, 8, 6), .45)
+        # Upper titanium mating collar + rivets
+        ring(a, cx, 150, 0, 20, (124, 132, 144), .85)
+        rivets(a, m_top, 10, cx, 144, 22, 1.5)
+        a.put(m_belly * (a.y < 24.0), (8, 8, 10), .58)
+        return a.done()
+
+    raise ValueError(kind)
+
+
+def sfs_wing(kind):
+    """Side-mounted LEFT fin (root flush on right edge x=150; Workshop flips horizontally for right side)."""
+    if kind == "wing_triangle":
+        w, h = 150, 152
+        pts = [(146, 10), (10, 144), (146, 134)]
+        col = (192, 46, 38)
+        elevon_pts = [(136, 118), (34, 138), (136, 134)]
+        root_y0, root_y1 = 8, 138
+    else:
+        w, h = 150, 228
+        pts = [(146, 8), (14, 162), (10, 218), (146, 202)]
+        col = (212, 92, 30)
+        elevon_pts = [(134, 174), (24, 202), (24, 216), (134, 202)]
+        root_y0, root_y1 = 6, 206
+
+    a = Art(w, h)
+    m = a.poly(pts)
+    # Clean aerospace panel shading that reads nicely both unflipped (left) and flip_h (right)
+    light = .76 + .28 * (a.x / float(w)) - .20 * (a.y - h * .45) / float(h)
+    a.put(m, np.clip(np.asarray(col, np.float32) * np.clip(light, .22, 1.18)[..., None], 0, 255))
+
+    # Recessed inner aerodynamic skin panel
+    ctr = np.mean(pts, 0)
+    inner = [tuple(ctr + (np.array(p) - ctr) * .72) for p in pts]
+    a.put(m * a.poly(inner), (0, 0, 0), .14)
+
+    # Dark thermal wingtip cap on wing_delta
+    if kind == "wing_delta":
+        a.put(m * (a.x < 34), np.clip(np.array(GRAPHITE, np.float32) * np.clip(light, .35, 1.15)[..., None], 0, 255))
+        a.put(m * (np.abs(a.x - 34) < 1.1), (10, 12, 16), .55)
+
+    # Dark graphite trailing elevon control surface + hinge line
+    a.put(m * a.poly(elevon_pts), np.clip(np.array((56, 60, 68), np.float32) * np.clip(light, .35, 1.15)[..., None], 0, 255))
+
+    def edge(p, c, wd, al):
+        a.put(m * a.mask(lambda d: d.line([(x * S, y * S) for x, y in p], fill=255, width=int(wd * S), joint="curve")), c, al)
+
+    edge(pts[:2], (214, 222, 232), 6.5, .92)      # bare titanium leading edge
+    edge(pts[-2:], (14, 16, 20), 6.0, .72)         # dark trailing lip
+    edge(elevon_pts[:2], (8, 10, 14), 1.8, .72)    # elevon hinge groove
+
+    # Vertical machined steel root mounting flange flush against rocket hull at x=136..150
+    rm = a.rect(136, root_y0, 150, root_y1, 2)
+    a.put(rm, lit(STEEL, (a.x - 143.0) / 7.5, .82, 18))
+    a.put(a.rect(134, root_y0, 136, root_y1), (0, 0, 0), .45)
+    for ry in np.linspace(root_y0 + 12, root_y1 - 12, 6 if kind == "wing_triangle" else 9):
+        a.put(rm * a.ell(143.0, ry, 1.7), (16, 18, 22), .72)
+    return a.done()
+
+
+def sfs_gear(kind):
+    """Side-mounted LEFT landing leg (root mounting housing on right edge x=122..150; flips for right side)."""
+    a = Art(150, 152)
+    if kind == "gear_tripod":
+        # Secondary diagonal A-frame truss struts
+        tube(a, (128, 60), (92, 62), 3.2, (118, 126, 136), .75)
+        tube(a, (128, 106), (72, 86), 4.4, (132, 140, 152), .80)
+        # Main telescoping leg: upper pneumatic cylinder + gleaming chrome lower piston
+        tube(a, (74, 84), (28, 138), 5.0, (214, 222, 232), .95)
+        tube(a, (128, 24), (72, 86), 8.0, (92, 100, 112), .76)
+        # Machined seal collar at telescoping joint
+        tube(a, (76, 81), (68, 90), 9.6, STEEL, .88, end_caps=False)
+        # Articulated swivel lunar footpad
+        pad_m = a.poly([(10, 140), (46, 140), (50, 149), (6, 149)])
+        a.put(pad_m, lit(STEEL, (a.x - 28.0) / 22.0, .82, 18))
+        a.put(a.rect(8, 146, 48, 151, 1), lit(GRAPHITE, (a.x - 28.0) / 20.0, .4))
+        bolt_head(a, 28, 138, 4.2, (166, 174, 186))
+        bolt_head(a, 72, 86, 4.0, (180, 188, 198))
+        # Aerodynamic hull-mount fairing housing flush to right edge x=124..150
+        hm = a.poly([(126, 10), (150, 6), (150, 118), (124, 114), (122, 22)])
+        a.put(hm, lit((148, 156, 168), (a.x - 136.0) / 14.0, .74, 20))
+        a.put(hm * (a.y < 24), lit(GRAPHITE, (a.x - 136.0) / 14.0, .55))
+        a.put(a.rect(144, 6, 150, 118), lit(GRAPHITE, (a.x - 147.0) / 4.0, .6))
+        for by in (28, 54, 80, 104):
+            bolt_head(a, 134, by, 2.5, (192, 198, 208))
+    else:
+        # Heavy Wide Leg: dual-stage reinforced hydraulic shock absorber + amber armor housing
+        tube(a, (124, 68), (80, 100), 4.2, (112, 118, 128), .76)
+        tube(a, (126, 112), (62, 88), 5.8, (88, 94, 106), .78)
+        # Thick chrome inner hydraulic rod + chunky gold-collared hydraulic cylinder
+        tube(a, (64, 86), (24, 136), 6.6, (218, 226, 236), .96)
+        tube(a, (124, 22), (62, 88), 10.4, (64, 70, 80), .74)
+        tube(a, (98, 50), (88, 60), 11.4, (212, 162, 38), .86, end_caps=False)
+        tube(a, (68, 81), (58, 92), 11.6, (212, 162, 38), .88, end_caps=False)
+        # Extra-wide heavy rock/ice skid footpad
+        pad_m = a.poly([(6, 136), (48, 136), (52, 146), (2, 146)])
+        a.put(pad_m, lit((212, 162, 38), (a.x - 27.0) / 25.0, .74, 20))
+        a.put(a.rect(3, 144, 51, 151, 2), lit(GRAPHITE, (a.x - 27.0) / 24.0, .45))
+        bolt_head(a, 25, 136, 5.2, STEEL)
+        bolt_head(a, 62, 88, 4.8, (212, 162, 38))
+        # Reinforced armored outrigger housing on right edge x=118..150
+        hm = a.poly([(120, 8), (150, 4), (150, 126), (120, 122), (116, 20)])
+        hcol = np.zeros(a.x.shape + (3,), np.float32)
+        hcol[:] = (58, 64, 74)
+        hcol[(a.y >= 18) & (a.y < 92)] = (212, 162, 38)
+        stripe = ((np.floor((a.x + a.y) / 9.0) % 2) == 0) & (a.y >= 92) & (a.y < 112)
+        hcol[stripe] = (212, 162, 38)
+        a.put(hm, lit(hcol, (a.x - 134.0) / 17.0, .66, 20))
+        a.put(a.rect(142, 4, 150, 126), lit(STEEL, (a.x - 146.0) / 5.0, .82))
+        for by in (24, 50, 76, 114):
+            bolt_head(a, 132, by, 2.8, STEEL)
+    return a.done()
+
+
+SFS_PARTS = {
+    # 4 Nose Cones
+    "nose_rounded":    (sfs_nose,    "nose_rounded",    0, 4, 3, False),
+    "nose_pointed":    (sfs_nose,    "nose_pointed",    0, 4, 3, False),
+    "nose_blunt":      (sfs_nose,    "nose_blunt",      0, 4, 2, False),
+    "nose_ogive":      (sfs_nose,    "nose_ogive",      0, 4, 3, False),
+    # 3 Capsules (Category.CAPSULE = 6)
+    "capsule_basic":   (sfs_capsule, "capsule_basic",   6, 4, 3, False),
+    "capsule_science": (sfs_capsule, "capsule_science", 6, 4, 3, False),
+    "capsule_cargo":   (sfs_capsule, "capsule_cargo",   6, 4, 3, False),
+    # 5 Fuel Tanks (Category.BODY = 1)
+    "tank_small":      (sfs_tank,    "tank_small",      1, 4, 2, False),
+    "tank_medium":     (sfs_tank,    "tank_medium",     1, 4, 3, False),
+    "tank_large":      (sfs_tank,    "tank_large",      1, 4, 5, False),
+    "tank_slim":       (sfs_tank,    "tank_slim",       1, 2, 4, False),
+    "tank_windowed":   (sfs_tank,    "tank_windowed",   1, 4, 3, False),
+    # 4 Engines (Category.ENGINE = 3)
+    "engine_basic":    (sfs_engine,  "engine_basic",    3, 4, 2, False),
+    "engine_mid":      (sfs_engine,  "engine_mid",      3, 4, 2, False),
+    "engine_cluster":  (sfs_engine,  "engine_cluster",  3, 4, 2, False),
+    "engine_wide":     (sfs_engine,  "engine_wide",     3, 4, 2, False),
+    # 4 Special (Category.SPECIAL = 8)
+    "parachute":       (sfs_special, "parachute",       8, 4, 1, False),
+    "separator":       (sfs_special, "separator",       8, 4, 2, False),
+    "booster_side":    (sfs_special, "booster_side",    8, 2, 5, False),
+    "heat_shield":     (sfs_special, "heat_shield",     8, 4, 1, False),
+    # 2 Wings (Category.FINS = 2, side-mounted)
+    "wing_triangle":   (sfs_wing,    "wing_triangle",   2, 2, 2, True),
+    "wing_delta":      (sfs_wing,    "wing_delta",      2, 2, 3, True),
+    # 2 Landing Gear (Category.LANDING_GEAR = 7, side-mounted)
+    "gear_tripod":     (sfs_gear,    "gear_tripod",     7, 2, 2, True),
+    "gear_wide":       (sfs_gear,    "gear_wide",       7, 2, 2, True),
+}
+
+
+def _gd_val(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        s = f"{v:.4f}".rstrip("0").rstrip(".")
+        return s if "." in s else s + ".0"
+    return json.dumps(str(v), ensure_ascii=False)
+
+
+def gen_sfs_parts():
+    for pid, (fn, kind, _cat, _gw, _gh, _sm) in SFS_PARTS.items():
+        sp = fn(kind)
+        save(sp, "Assets", "Parts", pid + "_sprite.png")
+        save(fit_icon(sp), "Assets", "Parts", pid + "_icon.png")
+
+
+def gen_sfs_tres():
+    with open(P("Data", "sfs_parts.json"), "r", encoding="utf-8") as f:
+        sfs_raw = json.load(f)["parts"]
+
+    for pid, (_fn, _kind, cat, gw, gh, side_mounted) in SFS_PARTS.items():
+        meta = sfs_raw[pid]
+        dry_t = float(meta.get("dry_mass_t", 1.0))
+        fuel_t = float(meta.get("fuel_t", 0.0))
+        thrust_kn = float(meta.get("thrust_kn", 0.0))
+
+        # Placeholder normalized stats compatible with current RocketAssembler (until Priority #2 mass/TWR pass)
+        norm_fuel = round(fuel_t / 14.0, 3) if fuel_t > 0 else 0.0
+        norm_thrust = round(max(0.75, min(1.65, 0.72 + thrust_kn / 1600.0)), 3) if thrust_kn > 0 else 0.0
+
+        stats = {
+            "weight": round(dry_t, 3),
+            "thrust": norm_thrust,
+            "fuel": norm_fuel,
+            "grid_w": gw,
+            "grid_h": gh,
+            "side_mounted": side_mounted,
+            "sfs_cost": int(meta.get("cost", 0)),
+            "sfs_unlock_level": int(meta.get("unlock_level", 0)),
+            "dry_mass_t": dry_t,
+            "fuel_t": fuel_t,
+            "heat_limit": float(meta.get("heat_limit", 1200.0)),
+            "info": str(meta.get("info", "")),
+        }
+        for opt_k in ("drag_coeff", "torque", "is_command", "capsule_role", "chute_drag",
+                      "max_safe_deploy_speed", "is_parachute", "strength", "thrust_kn", "isp_s",
+                      "gimbal", "shake", "is_engine", "sep_impulse", "is_separator", "is_booster",
+                      "aero_steady", "max_touchdown_speed", "is_landing_gear"):
+            if opt_k in meta:
+                stats[opt_k] = meta[opt_k]
+        if pid == "heat_shield":
+            stats["is_heat_shield"] = True
+
+        lines = [
+            '[gd_resource type="Resource" script_class="PartData" load_steps=4 format=3]',
+            '',
+            '[ext_resource type="Script" path="res://Script/Core/part_data.gd" id="1"]',
+            f'[ext_resource type="Texture2D" path="res://Assets/Parts/{pid}_icon.png" id="2"]',
+            f'[ext_resource type="Texture2D" path="res://Assets/Parts/{pid}_sprite.png" id="3"]',
+            '',
+            '[resource]',
+            'script = ExtResource("1")',
+            f'id = &"{pid}"',
+            f'display_name = {json.dumps(meta["name"])}',
+            f'category = {cat}',
+            'icon = ExtResource("2")',
+            'sprite = ExtResource("3")',
+            'star_cost = 0',
+            'unlock_level = 1',
+            'stats = {',
+        ]
+        keys = sorted(stats.keys())
+        for i, k in enumerate(keys):
+            comma = "," if i < len(keys) - 1 else ""
+            lines.append(f'"{k}": {_gd_val(stats[k])}{comma}')
+        lines.append('}')
+        lines.append('')
+
+        out_path = P("Data", "Parts", pid + ".tres")
+        with open(out_path, "w", encoding="utf-8", newline="\n") as out:
+            out.write("\n".join(lines))
+
+
 # ------------------------------------------------------------------ LINE ICONS (24-unit grid, white)
 class Pen:
     def __init__(s, w, h, unit=24, stroke=1.6):
@@ -614,6 +1447,38 @@ def gen_ghost():
     save(out, "Assets", "UI", "ghost.png")
 
 
+def gen_sfs_tab_icons():
+    def icon(name, w, h, fn, col=(255, 255, 255), stroke=1.6):
+        p = Pen(w, h, 24, stroke); fn(p); p.out(name, col)
+    # Capsules tab: command capsule silhouette with docking ring & cockpit porthole
+    def tab_capsule(p):
+        p.line((9, 3.5), (15, 3.5))
+        p.line((8.5, 5.5), (15.5, 5.5), (19, 18.5), (5, 18.5), close=True)
+        p.arc(12, 12, 2.6)
+        p.line((4, 21), (20, 21))
+    # Landing Gear tab: hull mount + angled telescoping leg + diagonal brace + flat footpad
+    def tab_gear(p):
+        p.line((17.5, 3.5), (17.5, 17.5))
+        p.line((17.5, 6), (7, 19.5))
+        p.line((17.5, 14.5), (11.8, 13.4))
+        p.line((3.5, 20), (10.5, 20), w=2.0)
+    # Special tab: parachute canopy + shroud lines + recovery pod
+    def tab_special(p):
+        p.arc(12, 10.5, 7.8, 180, 360, ry=6.8)
+        p.line((4.2, 10.5), (19.8, 10.5))
+        p.line((5, 10.5), (12, 17.5))
+        p.line((12, 10.5), (12, 17.5))
+        p.line((19, 10.5), (12, 17.5))
+        p.line((9.2, 17.5), (14.8, 17.5), (14.8, 21), (9.2, 21), close=True)
+    icon("tab_capsule", 72, 72, tab_capsule)
+    icon("tab_gear", 72, 72, tab_gear)
+    icon("tab_special", 72, 72, tab_special)
+
+
 if __name__ == "__main__":
-    gen_parts(); gen_ghost(); gen_icons(); gen_menu_bg(); gen_workshop_bg(); gen_bay(); gen_flight_bg()
-    print("art done")
+    if "--sfs-only" in sys.argv:
+        gen_sfs_parts(); gen_sfs_tab_icons(); gen_sfs_tres()
+        print("sfs 24-part art + tab icons + .tres done")
+    else:
+        gen_parts(); gen_sfs_parts(); gen_sfs_tres(); gen_ghost(); gen_icons(); gen_sfs_tab_icons(); gen_menu_bg(); gen_workshop_bg(); gen_bay(); gen_flight_bg()
+        print("art done")

@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="PartData" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://Script/Core/part_data.gd" id="1"]
+[ext_resource type="Texture2D" path="res://Assets/Parts/capsule_science_icon.png" id="2"]
+[ext_resource type="Texture2D" path="res://Assets/Parts/capsule_science_sprite.png" id="3"]
+
+[resource]
+script = ExtResource("1")
+id = &"capsule_science"
+display_name = "Science Probe Capsule"
+category = 6
+icon = ExtResource("2")
+sprite = ExtResource("3")
+star_cost = 0
+unlock_level = 1
+stats = {
+"capsule_role": "science",
+"dry_mass_t": 1.5,
+"fuel": 0.0,
+"fuel_t": 0.0,
+"grid_h": 3,
+"grid_w": 4,
+"heat_limit": 2400.0,
+"info": "Atmospheric scanner capsule required for Giant Planet probe missions (Jupiter–Neptune).",
+"is_command": true,
+"sfs_cost": 160,
+"sfs_unlock_level": 4,
+"side_mounted": false,
+"thrust": 0.0,
+"torque": 24.0,
+"weight": 1.5
+}

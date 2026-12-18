@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "comment": "Authoritative physical aerospace stats for the 32 original, team-skin & 3D-rebuilt rocket parts (complementing Data/sfs_parts.json's 24 parts -> 56 parts total).",
+  "parts": {
+    "crew_capsule": {
+      "dry_mass_t": 1.80, "fuel_t": 0.0, "drag_coeff": 0.42, "heat_limit": 1900.0,
+      "torque": 24.0, "is_command": true,
+      "info": "Pressurized crew command pod with reaction wheels (+24 steering torque) and SAS control."
+    },
+    "red_cone": {
+      "dry_mass_t": 0.4, "fuel_t": 0.0, "drag_coeff": 0.30, "heat_limit": 1300.0,
+      "info": "Classic aerodynamic crimson fairing. Balanced mass, drag, and heat tolerance."
+    },
+    "starry_nose": {
+      "dry_mass_t": 0.45, "fuel_t": 0.0, "drag_coeff": 0.24, "heat_limit": 1500.0,
+      "info": "Midnight deep-space fairing with sleek low drag and improved thermal coating."
+    },
+    "gold_tip": {
+      "dry_mass_t": 0.55, "fuel_t": 0.0, "drag_coeff": 0.22, "heat_limit": 2100.0,
+      "info": "Gold-foil thermal nose cone built for hot re-entries and fast ascents."
+    },
+    "glass_dome": {
+      "dry_mass_t": 0.70, "fuel_t": 0.0, "drag_coeff": 0.42, "heat_limit": 1600.0,
+      "torque": 10.0, "is_command": true,
+      "info": "Panoramic observation nose dome with built-in reaction wheels (+10 steering torque)."
+    },
+    "green_spike": {
+      "dry_mass_t": 0.35, "fuel_t": 0.0, "drag_coeff": 0.16, "heat_limit": 1150.0,
+      "info": "Needle-tipped supersonic spike with ultralow atmospheric drag."
+    },
+    "mystic_nose": {
+      "dry_mass_t": 0.60, "fuel_t": 0.0, "drag_coeff": 0.15, "heat_limit": 2400.0,
+      "info": "Iridium-alloy aerospace nose combining razor-low drag with 2,400 K heat shielding."
+    },
+
+    "classic_body": {
+      "dry_mass_t": 2.2, "fuel_t": 24.0, "strength": 5.5, "heat_limit": 1400.0,
+      "info": "Classic 24-ton core propellant tank. Reliable workhorse for orbital & lunar boosters."
+    },
+    "patchwork_body": {
+      "dry_mass_t": 1.6, "fuel_t": 16.0, "strength": 5.0, "heat_limit": 1850.0,
+      "info": "Lightweight 16-ton thermal-tiled composite tank. Ideal for upper stages and landers."
+    },
+    "striped_body": {
+      "dry_mass_t": 2.0, "fuel_t": 22.0, "strength": 5.5, "heat_limit": 1500.0,
+      "info": "High-pressure 22-ton cryogenic fuel tank with streamlined hull framing."
+    },
+    "steel_body": {
+      "dry_mass_t": 2.8, "fuel_t": 28.0, "strength": 7.0, "heat_limit": 2300.0,
+      "info": "Heavy brushed stainless 28-ton tank with extreme 2,300 K re-entry heat resistance."
+    },
+    "srb_casing": {
+      "dry_mass_t": 1.8, "fuel_t": 16.0, "strength": 6.5, "heat_limit": 1450.0,
+      "info": "Segmented 16-ton solid rocket booster casing. Pair with an SRB Nozzle for massive liftoff kick."
+    },
+
+    "swept_red": {
+      "dry_mass_t": 0.50, "fuel_t": 0.0, "drag_coeff": 0.12, "aero_steady": 6.0, "heat_limit": 1400.0,
+      "info": "Paired swept crimson stabilizer fins (+6.0 aerodynamic stability)."
+    },
+    "tri_yellow": {
+      "dry_mass_t": 0.40, "fuel_t": 0.0, "drag_coeff": 0.10, "aero_steady": 5.0, "heat_limit": 1400.0,
+      "info": "Lightweight paired gold delta fins (+5.0 aerodynamic stability)."
+    },
+    "curved_orange": {
+      "dry_mass_t": 0.55, "fuel_t": 0.0, "drag_coeff": 0.09, "aero_steady": 7.0, "heat_limit": 1650.0,
+      "info": "Low-drag ogive fin pair (+7.0 stability) for high-speed atmospheric climb."
+    },
+    "big_wings": {
+      "dry_mass_t": 0.85, "fuel_t": 0.0, "drag_coeff": 0.18, "aero_steady": 10.0, "heat_limit": 1800.0,
+      "info": "Wide delta stabilizer pair (+10.0 stability) for storm-world ascents and entries."
+    },
+
+    "single_nozzle": {
+      "dry_mass_t": 1.2, "fuel_t": 0.0, "thrust_kn": 320.0, "isp_s": 310.0,
+      "gimbal": 6.5, "shake": 3.5, "heat_limit": 1650.0, "is_engine": true,
+      "info": "Versatile single-bell engine (320 kN, Isp 310s). Light and efficient for upper stages."
+    },
+    "double_nozzle": {
+      "dry_mass_t": 2.6, "fuel_t": 0.0, "thrust_kn": 820.0, "isp_s": 295.0,
+      "gimbal": 8.0, "shake": 5.0, "heat_limit": 1800.0, "is_engine": true,
+      "info": "Twin-bell main lifter (820 kN, Isp 295s). Strong core propulsion for multi-stage launches."
+    },
+    "triple_nozzle": {
+      "dry_mass_t": 4.0, "fuel_t": 0.0, "thrust_kn": 1550.0, "isp_s": 280.0,
+      "gimbal": 9.0, "shake": 6.8, "heat_limit": 1950.0, "is_engine": true,
+      "info": "Heavy triple-bell booster cluster (1,550 kN, Isp 280s) for massive interplanetary stacks."
+    },
+    "plasma_engine": {
+      "dry_mass_t": 1.8, "fuel_t": 0.0, "thrust_kn": 300.0, "isp_s": 480.0,
+      "gimbal": 7.0, "shake": 2.5, "heat_limit": 1800.0, "is_engine": true,
+      "info": "Advanced plasma thruster (300 kN, Isp 480s!). Unmatched fuel efficiency in deep space."
+    },
+    "srb_nozzle": {
+      "dry_mass_t": 1.1, "fuel_t": 0.0, "thrust_kn": 680.0, "isp_s": 245.0,
+      "gimbal": 3.5, "shake": 6.5, "heat_limit": 1750.0, "is_engine": true,
+      "info": "High-thrust solid rocket booster nozzle (680 kN, Isp 245s) with thick smoky exhaust."
+    },
+    "alvarez_engine": {
+      "dry_mass_t": 2.2, "fuel_t": 0.0, "thrust_kn": 900.0, "isp_s": 290.0,
+      "gimbal": 9.0, "shake": 5.5, "heat_limit": 1750.0, "is_engine": true,
+      "info": "Alvarez Racer high-TWR sprint thruster (900 kN, Isp 290s) with crisp gimbal response."
+    },
+    "cantela_engine": {
+      "dry_mass_t": 2.4, "fuel_t": 0.0, "thrust_kn": 780.0, "isp_s": 325.0,
+      "gimbal": 8.0, "shake": 4.5, "heat_limit": 1900.0, "is_engine": true,
+      "info": "Cantela Royal high-efficiency core engine (780 kN, Isp 325s) built for long burns."
+    },
+    "dizon_engine": {
+      "dry_mass_t": 3.4, "fuel_t": 0.0, "thrust_kn": 1350.0, "isp_s": 278.0,
+      "gimbal": 8.5, "shake": 6.5, "heat_limit": 2150.0, "is_engine": true,
+      "info": "Dizon Inferno heavy-lift booster (1,350 kN, Isp 278s) with heat-hardened bells."
+    },
+    "obedoza_engine": {
+      "dry_mass_t": 1.9, "fuel_t": 0.0, "thrust_kn": 620.0, "isp_s": 355.0,
+      "gimbal": 7.5, "shake": 4.0, "heat_limit": 1750.0, "is_engine": true,
+      "info": "Obedoza Tide deep-space sustainer (620 kN, Isp 355s) bridging ascent and orbit."
+    },
+    "sabio_engine": {
+      "dry_mass_t": 2.0, "fuel_t": 0.0, "thrust_kn": 700.0, "isp_s": 340.0,
+      "gimbal": 9.5, "shake": 4.2, "heat_limit": 1850.0, "is_engine": true,
+      "info": "Sabio Circuit precision-vectoring engine (700 kN, Isp 340s, 9.5° gimbal)."
+    },
+
+    "stage_separator": {
+      "dry_mass_t": 0.40, "fuel_t": 0.0, "sep_impulse": 18.0, "heat_limit": 1450.0,
+      "is_separator": true, "kind": "vertical",
+      "info": "Fluted vertical interstage decoupler. Dynamically tapers to close width gaps between stages."
+    },
+    "side_separator": {
+      "dry_mass_t": 0.25, "fuel_t": 0.0, "sep_impulse": 22.0, "heat_limit": 1400.0,
+      "is_separator": true, "kind": "side",
+      "info": "Radial double H-bracket decoupler that kicks spent side boosters cleanly outward."
+    },
+
+    "smiley": {
+      "dry_mass_t": 0.02, "fuel_t": 0.0, "heat_limit": 1400.0,
+      "info": "Painted Orbit mission patch (0.02t)."
+    },
+    "gold_star": {
+      "dry_mass_t": 0.02, "fuel_t": 0.0, "heat_limit": 1400.0,
+      "info": "Painted Star mission patch (0.02t)."
+    },
+    "heart": {
+      "dry_mass_t": 0.02, "fuel_t": 0.0, "heat_limit": 1400.0,
+      "info": "Painted Valor mission patch (0.02t)."
+    },
+    "mini_planet": {
+      "dry_mass_t": 0.02, "fuel_t": 0.0, "heat_limit": 1400.0,
+      "info": "Painted Planet mission patch (0.02t)."
+    }
+  }
+}

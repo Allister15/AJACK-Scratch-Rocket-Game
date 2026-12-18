@@ -20,6 +20,13 @@
 [ext_resource type="Texture2D" path="res://Assets/UI/gear.png" id="18_oh7qf"]
 [ext_resource type="PackedScene" path="res://Scene/Shared/vehicle_manifest.tscn" id="19_dgbfr"]
 [ext_resource type="Script" path="res://Script/Core/vehicle_manifest.gd" id="20_0m0yx"]
+[ext_resource type="Shader" path="res://Assets/Shaders/menu_earth.gdshader" id="21_earth"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_earth"]
+shader = ExtResource("21_earth")
+shader_parameter/spin_speed = 0.045
+shader_parameter/cloud_speed = 0.062
+shader_parameter/axial_tilt_deg = 15.0
 
 [sub_resource type="FontVariation" id="FontVariation_uj81y"]
 base_font = ExtResource("6_t5e8j")
@@ -38,6 +45,7 @@ theme = ExtResource("1_476pr")
 script = ExtResource("2_nhn88")
 
 [node name="Background" type="TextureRect" parent="." unique_id=652319947]
+material = SubResource("ShaderMaterial_earth")
 layout_mode = 0
 anchor_right = 1.0
 anchor_bottom = 1.0

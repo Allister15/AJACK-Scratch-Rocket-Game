@@ -23,44 +23,92 @@ func _ensure_root() -> void:
 
 
 ## Shared pixel transform for any placed part in blueprint grid-pixel coordinates (origin = grid top-left).
-static func sprite_transform_for_part(p: Dictionary) -> Dictionary:
+## When `bp` is supplied, ALL inline & body-mounted parts (Nose Cones, Capsules, Parachutes, Heat Shields,
+## Engines, Overlay Fins, and tall Side Wings) dynamically adapt their width/height to fit whatever body
+## size they attach to (slim 150px, small/medium/large standard 300px, or wide multi-tank 450-600px).
+static func sprite_transform_for_part(p: Dictionary, bp: RocketBlueprint = null, ignore_uid: int = -1) -> Dictionary:
 	var pid := StringName(p["part_id"])
 	var pd: PartData = GameState.get_part(pid)
 	var rot: int = int(p.get("rot", 0))
 	var flip_h: bool = bool(p.get("flip_h", false))
-	var sz: Vector2i = RocketBlueprint.grid_size_for(pd, rot)
+	var fit_w: int = int(p.get("fit_w", 0))
+	var fit_h: int = int(p.get("fit_h", 0))
+	var sz: Vector2i = RocketBlueprint.grid_size_for(pd, rot, fit_w, fit_h)
 	var cx: float = (float(p["gx"]) + float(sz.x) * 0.5) * RocketBlueprint.CELL_W
 	var cy: float = (float(p["gy"]) + float(sz.y) * 0.5) * RocketBlueprint.CELL_H
 	var local_off := Vector2.ZERO
 	var sc := Vector2.ONE
 	var z: int = 2
+	var rot_rad: float = deg_to_rad(float(rot))
 
 	if pd != null:
 		match pd.category:
+			PartData.Category.NOSE: z = 2
+			PartData.Category.CAPSULE: z = 2
+			PartData.Category.BODY: z = 2
+			PartData.Category.ENGINE: z = 1
+			PartData.Category.FINS: z = 0
+			PartData.Category.LANDING_GEAR: z = 3
+			PartData.Category.SEPARATOR:
+				z = 3 if pd.id == &"side_separator" else 4
+			PartData.Category.SPECIAL:
+				if RocketBlueprint.is_vertical_separator(pd):
+					z = 4
+				elif bool(pd.stats.get("is_heat_shield", false)):
+					z = 3
+				else:
+					z = 2
+			PartData.Category.STICKER: z = 5
+
+		if bp != null and (posmod(rot, 360) % 180) == 0 and not RocketBlueprint.is_vertical_separator(pd):
+			var pf: Dictionary = bp.compute_part_fit(p, ignore_uid)
+			if bool(pf.get("valid", false)):
+				return {
+					"pos": pf["pos"] as Vector2,
+					"scale": pf["scale"] as Vector2,
+					"rot_rad": rot_rad,
+					"flip_h": flip_h,
+					"z": z,
+				}
+
+		var base_sz: Vector2i = RocketBlueprint.grid_size_for(pd, 0, fit_w, fit_h)
+		match pd.category:
 			PartData.Category.NOSE:
-				# Anchor flush to the bottom edge of its 4x3 cell box
-				local_off = Vector2(0.0, (3.0 * RocketBlueprint.CELL_H - 200.0) * 0.5)
-				z = 2
-			PartData.Category.BODY:
-				z = 2
+				var tex_h: float = float(pd.sprite.get_height()) if pd.sprite != null else 200.0
+				var base_sx: float = (float(base_sz.x) * RocketBlueprint.CELL_W) / 300.0
+				var base_sy: float = clampf(lerpf(1.0, base_sx, 0.45), 0.65, 1.55)
+				sc = Vector2(base_sx, base_sy)
+				local_off = Vector2(0.0, (float(base_sz.y) * RocketBlueprint.CELL_H - tex_h * base_sy) * 0.5)
+			PartData.Category.CAPSULE:
+				var base_sx: float = (float(base_sz.x) * RocketBlueprint.CELL_W) / 300.0
+				sc = Vector2(base_sx, 1.0)
 			PartData.Category.ENGINE:
-				# Anchor flush to the top edge of its 4x2 cell box
-				local_off = Vector2(0.0, -(2.0 * RocketBlueprint.CELL_H - 120.0) * 0.5)
-				z = 1
+				var tex_h: float = float(pd.sprite.get_height()) if pd.sprite != null else 120.0
+				var base_sx: float = (float(base_sz.x) * RocketBlueprint.CELL_W) / 300.0
+				var base_sy: float = clampf(lerpf(1.0, base_sx, 0.35), 0.70, 1.15)
+				sc = Vector2(base_sx, base_sy)
+				local_off = Vector2(0.0, -(float(base_sz.y) * RocketBlueprint.CELL_H - tex_h * base_sy) * 0.5)
 			PartData.Category.FINS:
-				z = 0
+				if RocketBlueprint.is_overlay_fins(pd):
+					var tex_h: float = float(pd.sprite.get_height()) if pd.sprite != null else 300.0
+					var base_sx: float = (float(base_sz.x) * RocketBlueprint.CELL_W) / 300.0
+					var max_sy: float = (float(base_sz.y) * RocketBlueprint.CELL_H) / maxf(tex_h, 1.0)
+					var base_sy: float = minf(clampf(lerpf(1.0, base_sx, 0.35), 0.65, 1.30), max_sy)
+					sc = Vector2(base_sx, base_sy)
+					local_off = Vector2(0.0, (float(base_sz.y) * RocketBlueprint.CELL_H - tex_h * base_sy) * 0.5)
+				elif fit_h > 0 and pd.sprite != null:
+					sc = Vector2(1.0, (float(base_sz.y) * RocketBlueprint.CELL_H) / maxf(float(pd.sprite.get_height()), 1.0))
 			PartData.Category.SEPARATOR:
 				if pd.id == &"side_separator":
 					sc = Vector2(RocketBlueprint.CELL_W / 72.0, (2.0 * RocketBlueprint.CELL_H) / 180.0)
-					z = 3
 				else:
-					sc = Vector2(1.0, (2.0 * RocketBlueprint.CELL_H) / 140.0)
-					z = 4
+					sc = Vector2((float(base_sz.x) * RocketBlueprint.CELL_W) / 300.0, (2.0 * RocketBlueprint.CELL_H) / 140.0)
+			PartData.Category.SPECIAL:
+				if bool(pd.stats.get("is_heat_shield", false)) or bool(pd.stats.get("is_parachute", false)):
+					sc = Vector2((float(base_sz.x) * RocketBlueprint.CELL_W) / 300.0, 1.0)
 			PartData.Category.STICKER:
 				sc = Vector2(0.56, 0.56)
-				z = 5
 
-	var rot_rad: float = deg_to_rad(float(rot))
 	return {
 		"pos": Vector2(cx, cy) + local_off.rotated(rot_rad),
 		"scale": sc,
@@ -81,7 +129,18 @@ static func compute_bounds_px(bp: RocketBlueprint) -> Rect2:
 		var p: Dictionary = p_v
 		var r: Rect2i = bp.get_part_rect(p)
 		var pd: PartData = GameState.get_part(StringName(p["part_id"]))
-		var extra_x: float = 80.0 if (pd != null and pd.category == PartData.Category.FINS) else 0.0
+		if pd != null and (posmod(int(p.get("rot", 0)), 360) % 180) == 0 and not RocketBlueprint.is_vertical_separator(pd):
+			var pf: Dictionary = bp.compute_part_fit(p)
+			if bool(pf.get("valid", false)):
+				var p_pos: Vector2 = pf["pos"] as Vector2
+				var p_h: float = float(pf["height_px"])
+				var extra_fin: float = (80.0 * float((pf["scale"] as Vector2).x)) if RocketBlueprint.is_overlay_fins(pd) else 0.0
+				min_x = minf(min_x, float(pf["base_l"]) - extra_fin)
+				max_x = maxf(max_x, float(pf["base_r"]) + extra_fin)
+				min_y = minf(min_y, p_pos.y - p_h * 0.5)
+				max_y = maxf(max_y, p_pos.y + p_h * 0.5)
+				continue
+		var extra_x: float = 80.0 if RocketBlueprint.is_overlay_fins(pd) else 0.0
 		min_x = minf(min_x, float(r.position.x) * RocketBlueprint.CELL_W - extra_x)
 		max_x = maxf(max_x, float(r.end.x) * RocketBlueprint.CELL_W + extra_x)
 		min_y = minf(min_y, float(r.position.y) * RocketBlueprint.CELL_H)
@@ -104,7 +163,21 @@ func show_blueprint(bp: RocketBlueprint, animate: bool = false) -> void:
 		var tex: Texture2D = pd.sprite if (pd != null and pd.sprite != null) else (pd.icon if pd != null else null)
 		if pd == null or tex == null:
 			continue
-		var xf: Dictionary = sprite_transform_for_part(p)
+		var xf: Dictionary = sprite_transform_for_part(p, bp)
+		if RocketBlueprint.is_vertical_separator(pd) and (int(p.get("rot", 0)) % 180) == 0:
+			var sh: Dictionary = bp.compute_separator_shroud(p)
+			if bool(sh.get("valid", false)):
+				var mi := MeshInstance2D.new()
+				mi.mesh = SeparatorArt.build_shroud_mesh(
+					float(sh["top_l"]) - mid.x, float(sh["top_r"]) - mid.x,
+					float(sh["bot_l"]) - mid.x, float(sh["bot_r"]) - mid.x,
+					float(sh["y_top"]) - mid.y, float(sh["y_bot"]) - mid.y,
+					float(tex.get_width()), 30.0, 330.0, bool(sh["flip_v"])
+				)
+				mi.texture = tex
+				mi.z_index = int(xf["z"])
+				_root.add_child(mi)
+				continue
 		var s := Sprite2D.new()
 		s.texture = tex
 		s.position = (xf["pos"] as Vector2) - mid

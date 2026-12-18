@@ -25,6 +25,7 @@ var viewport_size: Vector2 = Vector2(1920.0, 1080.0)
 var anchor_y: float = 0.64
 var mode: int = Mode.AUTO
 var user_mult: float = 1.0
+var shake := Vector2.ZERO   ## screen offset from rumble and blasts, set by FlightFx
 
 var _log_zoom: float = log(26.0)
 var _cos: float = 1.0
@@ -106,13 +107,13 @@ func centre() -> Vector2:
 func sx(wx: float, wy: float) -> float:
 	var dx: float = wx - focus_x
 	var dy: float = wy - focus_y
-	return viewport_size.x * 0.5 + (dx * _cos - dy * _sin) * zoom
+	return viewport_size.x * 0.5 + shake.x + (dx * _cos - dy * _sin) * zoom
 
 
 func sy(wx: float, wy: float) -> float:
 	var dx: float = wx - focus_x
 	var dy: float = wy - focus_y
-	return viewport_size.y * anchor_y - (dx * _sin + dy * _cos) * zoom
+	return viewport_size.y * anchor_y + shake.y - (dx * _sin + dy * _cos) * zoom
 
 
 func to_screen(wx: float, wy: float) -> Vector2:

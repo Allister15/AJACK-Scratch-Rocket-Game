@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="PartData" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://Script/Core/part_data.gd" id="1"]
+[ext_resource type="Texture2D" path="res://Assets/Parts/tank_medium_icon.png" id="2"]
+[ext_resource type="Texture2D" path="res://Assets/Parts/tank_medium_sprite.png" id="3"]
+
+[resource]
+script = ExtResource("1")
+id = &"tank_medium"
+display_name = "Medium Tank (14t)"
+category = 1
+icon = ExtResource("2")
+sprite = ExtResource("3")
+star_cost = 0
+unlock_level = 1
+stats = {
+"dry_mass_t": 1.5,
+"fuel": 1.0,
+"fuel_t": 14.0,
+"grid_h": 3,
+"grid_w": 4,
+"heat_limit": 1350.0,
+"info": "Sturdy 14-ton fuel tank. Ideal workhorse for Moon, Mars, and Venus trips.",
+"sfs_cost": 60,
+"sfs_unlock_level": 0,
+"side_mounted": false,
+"strength": 5.5,
+"thrust": 0.0,
+"weight": 1.5
+}

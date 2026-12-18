@@ -32,6 +32,113 @@ static func tab_icon() -> Texture2D:
 	return _get_or_build(TAB_ICON_PATH, _build_tab_icon)
 
 
+## Builds a perspective-clean bilinear 2D ArrayMesh for a dynamic SFS gap-closing Stage Separator
+## shroud tapering from [top_l..top_r] at y_top to [bot_l..bot_r] at y_bot.
+## Uses the exact cylinder UV strip (x=30..330 on a 360px separator sprite) so shading, ribs,
+## pyrotechnic bands, and the centered separation chevron taper smoothly with zero UV shear.
+static func build_shroud_mesh(
+	top_l: float, top_r: float, bot_l: float, bot_r: float,
+	y_top: float, y_bot: float,
+	tex_w: float = 360.0, hull_x0: float = 30.0, hull_x1: float = 330.0,
+	flip_v: bool = false
+) -> ArrayMesh:
+	const COLS: int = 16
+	const ROWS: int = 8
+	var u0: float = hull_x0 / maxf(tex_w, 1.0)
+	var u1: float = hull_x1 / maxf(tex_w, 1.0)
+	var verts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	verts.resize((COLS + 1) * (ROWS + 1))
+	uvs.resize((COLS + 1) * (ROWS + 1))
+
+	var vi: int = 0
+	for iy in range(ROWS + 1):
+		var t: float = float(iy) / float(ROWS)
+		var y: float = lerpf(y_top, y_bot, t)
+		var xl: float = lerpf(top_l, bot_l, t)
+		var xr: float = lerpf(top_r, bot_r, t)
+		var v: float = (1.0 - t) if flip_v else t
+		for ix in range(COLS + 1):
+			var s: float = float(ix) / float(COLS)
+			verts[vi] = Vector2(lerpf(xl, xr, s), y)
+			uvs[vi] = Vector2(lerpf(u0, u1, s), v)
+			vi += 1
+
+	var stride: int = COLS + 1
+	indices.resize(COLS * ROWS * 6)
+	var ii: int = 0
+	for iy in range(ROWS):
+		for ix in range(COLS):
+			var a: int = iy * stride + ix
+			var b: int = a + 1
+			var c: int = a + stride
+			var d: int = c + 1
+			indices[ii] = a
+			indices[ii + 1] = b
+			indices[ii + 2] = d
+			indices[ii + 3] = a
+			indices[ii + 4] = d
+			indices[ii + 5] = c
+			ii += 6
+
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## Draws a dynamic tapered Stage Separator shroud directly onto a CanvasItem via native 2D
+## textured quads (no temporary ArrayMesh RID lifetime hazard in Control._draw()).
+static func draw_shroud_canvas(
+	cv: CanvasItem, tex: Texture2D,
+	top_l: float, top_r: float, bot_l: float, bot_r: float,
+	y_top: float, y_bot: float,
+	modulate_col: Color,
+	hull_x0: float = 30.0, hull_x1: float = 330.0,
+	flip_v: bool = false
+) -> void:
+	if cv == null or tex == null:
+		return
+	const COLS: int = 12
+	const ROWS: int = 6
+	var tw: float = maxf(float(tex.get_width()), 1.0)
+	var u0: float = hull_x0 / tw
+	var u1: float = hull_x1 / tw
+	var cols := PackedColorArray([modulate_col, modulate_col, modulate_col, modulate_col])
+	for iy in range(ROWS):
+		var t0: float = float(iy) / float(ROWS)
+		var t1: float = float(iy + 1) / float(ROWS)
+		var y0: float = lerpf(y_top, y_bot, t0)
+		var y1: float = lerpf(y_top, y_bot, t1)
+		var xl0: float = lerpf(top_l, bot_l, t0)
+		var xr0: float = lerpf(top_r, bot_r, t0)
+		var xl1: float = lerpf(top_l, bot_l, t1)
+		var xr1: float = lerpf(top_r, bot_r, t1)
+		var v0: float = (1.0 - t0) if flip_v else t0
+		var v1: float = (1.0 - t1) if flip_v else t1
+		for ix in range(COLS):
+			var s0: float = float(ix) / float(COLS)
+			var s1: float = float(ix + 1) / float(COLS)
+			var pts := PackedVector2Array([
+				Vector2(lerpf(xl0, xr0, s0), y0),
+				Vector2(lerpf(xl0, xr0, s1), y0),
+				Vector2(lerpf(xl1, xr1, s1), y1),
+				Vector2(lerpf(xl1, xr1, s0), y1),
+			])
+			var uvs := PackedVector2Array([
+				Vector2(lerpf(u0, u1, s0), v0),
+				Vector2(lerpf(u0, u1, s1), v0),
+				Vector2(lerpf(u0, u1, s1), v1),
+				Vector2(lerpf(u0, u1, s0), v1),
+			])
+			cv.draw_polygon(pts, cols, uvs, tex)
+
+
 static func _get_or_build(res_path: String, builder: Callable, require_opaque: bool = false) -> Texture2D:
 	if _cache.has(res_path):
 		return _cache[res_path]

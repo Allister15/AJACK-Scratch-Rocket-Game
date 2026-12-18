@@ -5,10 +5,13 @@ extends RefCounted
 ## HELPER ONLY! LOADS THE DATAS
 
 const PARTS_PATH: String = "res://Data/sfs_parts.json"
+const LEGACY_STATS_PATH: String = "res://Data/part_stats.json"
 const SOLAR_PATH: String = "res://Data/solar_system.json"
 const PRESETS_PATH: String = "res://Data/presets.json"
 
 var parts: Dictionary = {}
+var legacy_part_stats: Dictionary = {}
+var all_part_stats: Dictionary = {}
 var parts_ordered: Array = []
 var bodies: Array = []
 var bodies_by_id: Dictionary = {}
@@ -32,8 +35,17 @@ func load_all() -> bool:
 
 	parts = p_raw.get("parts", {})
 	parts_ordered = []
+	all_part_stats = {}
 	for pid in parts.keys():
 		parts_ordered.append(parts[pid])
+		all_part_stats[String(pid)] = parts[pid]
+
+	legacy_part_stats = {}
+	if FileAccess.file_exists(LEGACY_STATS_PATH):
+		var l_raw: Dictionary = _read_json(LEGACY_STATS_PATH)
+		legacy_part_stats = l_raw.get("parts", {})
+		for lid in legacy_part_stats.keys():
+			all_part_stats[String(lid)] = legacy_part_stats[lid]
 
 	bodies = []
 	bodies_by_id = {}
@@ -61,6 +73,10 @@ func _read_json(path: String) -> Dictionary:
 
 func get_part(part_id: String) -> Dictionary:
 	return parts.get(part_id, {})
+
+
+func get_any_part_stats(part_id: String) -> Dictionary:
+	return all_part_stats.get(part_id, {})
 
 
 func get_body(body_id: String) -> Dictionary:
