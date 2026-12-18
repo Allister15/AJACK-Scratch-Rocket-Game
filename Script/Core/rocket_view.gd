@@ -102,9 +102,13 @@ static func sprite_transform_for_part(p: Dictionary, bp: RocketBlueprint = null,
 				if pd.id == &"side_separator":
 					sc = Vector2(RocketBlueprint.CELL_W / 72.0, (2.0 * RocketBlueprint.CELL_H) / 180.0)
 				else:
-					sc = Vector2((float(base_sz.x) * RocketBlueprint.CELL_W) / 300.0, (2.0 * RocketBlueprint.CELL_H) / 140.0)
+					var sep_h: float = float(pd.sprite.get_height()) if pd.sprite != null else 140.0
+					sc = Vector2((float(base_sz.x) * RocketBlueprint.CELL_W) / 300.0, (float(base_sz.y) * RocketBlueprint.CELL_H) / maxf(sep_h, 1.0))
 			PartData.Category.SPECIAL:
-				if bool(pd.stats.get("is_heat_shield", false)) or bool(pd.stats.get("is_parachute", false)):
+				if RocketBlueprint.is_vertical_separator(pd):
+					var sep_h2: float = float(pd.sprite.get_height()) if pd.sprite != null else 152.0
+					sc = Vector2((float(base_sz.x) * RocketBlueprint.CELL_W) / 300.0, (float(base_sz.y) * RocketBlueprint.CELL_H) / maxf(sep_h2, 1.0))
+				elif bool(pd.stats.get("is_heat_shield", false)) or bool(pd.stats.get("is_parachute", false)):
 					sc = Vector2((float(base_sz.x) * RocketBlueprint.CELL_W) / 300.0, 1.0)
 			PartData.Category.STICKER:
 				sc = Vector2(0.56, 0.56)
