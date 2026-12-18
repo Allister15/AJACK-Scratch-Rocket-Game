@@ -278,6 +278,9 @@ corner_radius_top_right = 2
 corner_radius_bottom_right = 2
 corner_radius_bottom_left = 2
 
+[sub_resource type="StyleBoxLine" id="StyleBoxLine_rule"]
+color = Color(0.6, 0.68, 0.78, 0.16)
+
 [sub_resource type="FontVariation" id="FontVariation_npcra"]
 base_font = ExtResource("4_n0q6p")
 spacing_glyph = 2
@@ -642,9 +645,6 @@ expand_margin_bottom = 8.0
 shadow_color = Color(0, 0, 0, 0.5)
 shadow_size = 24
 
-[sub_resource type="StyleBoxLine" id="StyleBoxLine_rule"]
-color = Color(0.6, 0.68, 0.78, 0.16)
-
 [resource]
 default_font = ExtResource("5_rrv3g")
 default_font_size = 20
@@ -747,6 +747,7 @@ FlatIcon/styles/normal = SubResource("StyleBoxFlat_i4y62")
 FlatIcon/styles/pressed = SubResource("StyleBoxFlat_poe7s")
 Glass/base_type = &"PanelContainer"
 Glass/styles/panel = SubResource("StyleBoxFlat_uapd7")
+HSeparator/styles/separator = SubResource("StyleBoxLine_rule")
 Label/colors/font_color = Color(0.95, 0.94, 0.91, 1)
 Nav/base_type = &"Button"
 Nav/colors/font_color = Color(0.95, 0.94, 0.91, 1)
@@ -860,4 +861,3 @@ Window/font_sizes/title_font_size = 24
 Window/fonts/title_font = SubResource("FontVariation_npcra")
 Window/styles/embedded_border = SubResource("StyleBoxFlat_ihmdq")
 Window/styles/embedded_unfocused_border = SubResource("StyleBoxFlat_ihmdq")
-HSeparator/styles/separator = SubResource("StyleBoxLine_rule")

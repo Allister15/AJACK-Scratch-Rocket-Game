@@ -126,3 +126,20 @@ func node_rotation(a: float) -> float:
 
 func rocket_scale() -> float:
 	return maxf(zoom * RocketAssembler.PX_TO_M, ROCKET_MIN_PX / RocketAssembler.SPRITE_EXTENT_PX)
+
+
+## Visual magnification factor when zoomed out so the rocket stays readable (>= ROCKET_MIN_PX).
+func visual_boost() -> float:
+	return maxf(rocket_scale() / maxf(zoom * RocketAssembler.PX_TO_M, 1.0e-12), 1.0)
+
+
+## Maps a debris chunk's world position using the exact same magnification boost around the
+## active rocket as RocketVisual, so stage separation starts pixel-flush with zero overlap at every altitude.
+func debris_world_pos(sim_x: float, sim_y: float, dx: float, dy: float) -> Vector2:
+	var b: float = visual_boost()
+	return Vector2(sim_x + (dx - sim_x) * b, sim_y + (dy - sim_y) * b)
+
+
+func debris_screen_pos(sim_x: float, sim_y: float, dx: float, dy: float) -> Vector2:
+	var wp: Vector2 = debris_world_pos(sim_x, sim_y, dx, dy)
+	return to_screen(wp.x, wp.y)

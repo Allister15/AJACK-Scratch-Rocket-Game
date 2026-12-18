@@ -19,6 +19,160 @@ class BurnOverlay extends Node2D:
 			owner_vis._draw_burn_front(self)
 
 
+class DebrisBurnFx extends Node2D:
+	var _glow: float = 0.0
+	var _fwd := Vector2(0.0, -1.0)
+	var _half_ext := Vector2(75.0, 90.0)
+	var _clock: float = 0.0
+	var _sparks: CPUParticles2D
+	var _fire: CPUParticles2D
+
+	func _init(half_ext: Vector2 = Vector2(75.0, 90.0)) -> void:
+		name = "BurnFx"
+		z_index = 2
+		_half_ext = half_ext
+		_build_particles()
+
+	func _build_particles() -> void:
+		_fire = CPUParticles2D.new()
+		_fire.local_coords = true
+		_fire.emitting = false
+		_fire.amount = 22
+		_fire.lifetime = 0.36
+		_fire.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+		_fire.emission_rect_extents = Vector2(maxf(_half_ext.x, 48.0), 14.0)
+		_fire.direction = Vector2(0.0, 1.0)
+		_fire.spread = 20.0
+		_fire.gravity = Vector2.ZERO
+		_fire.initial_velocity_min = 380.0
+		_fire.initial_velocity_max = 820.0
+		_fire.scale_amount_min = 12.0
+		_fire.scale_amount_max = 26.0
+		var fg := Gradient.new()
+		fg.colors = PackedColorArray([
+			Color(1.00, 0.95, 0.76, 0.88),
+			Color(1.00, 0.54, 0.12, 0.76),
+			Color(0.90, 0.20, 0.04, 0.38),
+			Color(0.40, 0.08, 0.02, 0.0),
+		])
+		fg.offsets = PackedFloat32Array([0.0, 0.30, 0.70, 1.0])
+		_fire.color_ramp = fg
+		add_child(_fire)
+
+		_sparks = CPUParticles2D.new()
+		_sparks.local_coords = true
+		_sparks.emitting = false
+		_sparks.amount = 28
+		_sparks.lifetime = 0.52
+		_sparks.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+		_sparks.emission_rect_extents = Vector2(maxf(_half_ext.x, 54.0), 16.0)
+		_sparks.direction = Vector2(0.0, 1.0)
+		_sparks.spread = 28.0
+		_sparks.gravity = Vector2.ZERO
+		_sparks.initial_velocity_min = 560.0
+		_sparks.initial_velocity_max = 1180.0
+		_sparks.scale_amount_min = 4.0
+		_sparks.scale_amount_max = 9.0
+		var sg := Gradient.new()
+		sg.colors = PackedColorArray([
+			Color(1.00, 0.98, 0.86, 1.0),
+			Color(1.00, 0.66, 0.18, 0.90),
+			Color(0.94, 0.22, 0.05, 0.50),
+			Color(0.38, 0.08, 0.02, 0.0),
+		])
+		sg.offsets = PackedFloat32Array([0.0, 0.36, 0.74, 1.0])
+		_sparks.color_ramp = sg
+		add_child(_sparks)
+
+	func set_burn(intensity: float, vel_local_dir: Vector2, half_ext: Vector2, dt: float) -> void:
+		_clock += dt
+		_glow = clampf(intensity, 0.0, 1.0)
+		_half_ext = half_ext
+		if vel_local_dir.length_squared() > 0.0001:
+			_fwd = vel_local_dir.normalized()
+		var perp := Vector2(-_fwd.y, _fwd.x)
+		var lead_f: float = absf(_fwd.x) * _half_ext.x + absf(_fwd.y) * _half_ext.y
+		var span_p: float = maxf(absf(perp.x) * _half_ext.x + absf(perp.y) * _half_ext.y, 56.0)
+		var emit_pos: Vector2 = _fwd * (lead_f + 8.0)
+		var emit_rot: float = atan2(_fwd.y, _fwd.x) + PI * 0.5
+		var active: bool = _glow > 0.06
+		var sm: float = 0.60 + 0.90 * _glow
+		if _fire != null:
+			_fire.position = emit_pos
+			_fire.rotation = emit_rot
+			_fire.emitting = active
+			_fire.emission_rect_extents = Vector2(span_p * 0.85, 14.0)
+			_fire.initial_velocity_min = 380.0 * sm
+			_fire.initial_velocity_max = 820.0 * sm
+		if _sparks != null:
+			_sparks.position = emit_pos
+			_sparks.rotation = emit_rot
+			_sparks.emitting = active
+			_sparks.emission_rect_extents = Vector2(span_p * 0.92, 16.0)
+			_sparks.initial_velocity_min = 560.0 * sm
+			_sparks.initial_velocity_max = 1180.0 * sm
+		queue_redraw()
+
+	func is_particles_active() -> bool:
+		return _sparks != null and is_instance_valid(_sparks) and _sparks.emitting
+
+	func _draw() -> void:
+		if _glow <= 0.04:
+			return
+		var fwd: Vector2 = _fwd
+		var perp := Vector2(-fwd.y, fwd.x)
+		var lead_f: float = absf(fwd.x) * _half_ext.x + absf(fwd.y) * _half_ext.y
+		var span: float = maxf(absf(perp.x) * _half_ext.x + absf(perp.y) * _half_ext.y, 62.0)
+		var shimmer: float = 0.88 + 0.12 * sin(_clock * 50.0) * cos(_clock * 31.0)
+		var g: float = _glow * shimmer
+		var front_face: float = lead_f + 16.0
+		var bow_drop: float = minf(span * 0.55, 110.0)
+
+		# 1. Three-layer plasma bow shock hugging the tumbling stage's leading face
+		var layers := [
+			[Color(0.96, 0.25, 0.04, 0.42 * g), front_face + 14.0, span * 1.24, 42.0],
+			[Color(1.00, 0.56, 0.13, 0.62 * g), front_face + 4.0, span * 1.08, 26.0],
+			[Color(1.00, 0.94, 0.72, 0.80 * g), front_face - 4.0, span * 0.88, 14.0],
+		]
+		for lay in layers:
+			var col: Color = lay[0]
+			var reach: float = float(lay[1])
+			var sp: float = float(lay[2])
+			var thick: float = float(lay[3])
+			var pts := PackedVector2Array()
+			var segs: int = 12
+			for i in range(segs + 1):
+				var s: float = -1.0 + 2.0 * float(i) / float(segs)
+				var bow: float = reach - bow_drop * s * s
+				pts.append(fwd * bow + perp * (s * sp))
+			for i in range(segs, -1, -1):
+				var s: float = -1.0 + 2.0 * float(i) / float(segs)
+				var bow: float = (reach - thick * (1.0 - 0.45 * s * s)) - bow_drop * s * s
+				pts.append(fwd * bow + perp * (s * sp * 0.92))
+			draw_colored_polygon(pts, col)
+
+		# 2. Trailing flame tongues wrapping behind the burning detached stage
+		var tongues: int = 5
+		var body_len: float = maxf(lead_f * 2.0, 120.0)
+		for i in range(tongues):
+			var frac: float = -0.90 + 1.80 * float(i) / float(tongues - 1)
+			var ph: float = float(i) * 2.13 + 0.4
+			var flk: float = 0.70 + 0.30 * sin(_clock * 44.0 + ph) * cos(_clock * 25.0 + ph)
+			var base_f: float = (front_face - 6.0) - bow_drop * 0.72 * frac * frac
+			var base_p: float = frac * span * 0.96
+			var t_len: float = (minf(body_len * 0.85, 220.0) + 120.0 * g) * flk
+			var t_w: float = (12.0 + 14.0 * g) * (0.75 + 0.3 * flk)
+			var drift: float = sin(_clock * 33.0 + ph) * 12.0 * g
+			var poly_t := PackedVector2Array([
+				fwd * base_f + perp * (base_p - t_w),
+				fwd * (base_f - t_len * 0.45) + perp * (base_p - t_w * 0.52 + drift * 0.5),
+				fwd * (base_f - t_len) + perp * (base_p + drift),
+				fwd * (base_f - t_len * 0.45) + perp * (base_p + t_w * 0.52 + drift * 0.5),
+				fwd * base_f + perp * (base_p + t_w),
+			])
+			draw_colored_polygon(poly_t, Color(1.0, 0.52, 0.12, 0.44 * g * flk))
+
+
 var stack_root: Node2D
 var part_sprites: Dictionary = {}   ## uid (int) -> Node2D (Sprite2D or MeshInstance2D)
 var part_char: Dictionary = {}      ## uid (int) -> float (0.0 pristine .. 1.0 deeply charred ash)
@@ -582,10 +736,12 @@ func _draw_burn_front(canvas: CanvasItem) -> void:
 
 
 ## Detaches an arbitrary connected island of part UIDs into an independent tumbling holder centered at `center_px`.
-## Preserves each part's permanent scorched ash modulation (cooling off any live incandescent glow).
-func detach_uids(uids: Array, center_px: Vector2) -> Node2D:
+## Preserves each part's permanent scorched ash modulation and attaches a DebrisBurnFx overlay so
+## detached stages experience full atmospheric re-entry fire, sparks, and charring just like the main craft.
+func detach_uids(uids: Array, center_px: Vector2, half_ext: Vector2 = Vector2(75.0, 90.0)) -> Node2D:
 	var holder := Node2D.new()
 	holder.name = "DebrisChunk"
+	holder.z_index = 0
 	for uid_v in uids:
 		var uid: int = int(uid_v)
 		if not part_sprites.has(uid):
@@ -598,11 +754,46 @@ func detach_uids(uids: Array, center_px: Vector2) -> Node2D:
 		_part_meta.erase(uid)
 		if s == null or s.get_parent() == null:
 			continue
+		s.set_meta("base_char", c)
+		s.set_meta("is_shield", is_shield)
 		s.modulate = Color(1.0, 1.0, 1.0, 1.0).lerp(SHIELD_ASH_COLOR if is_shield else ASH_COLOR, c)
+		s.z_index = clampi(s.z_index, 0, 2)
 		s.get_parent().remove_child(s)
 		s.position -= center_px
 		holder.add_child(s)
 	if holder.get_child_count() == 0:
 		holder.queue_free()
 		return null
+	var burn_fx := DebrisBurnFx.new(half_ext)
+	holder.add_child(burn_fx)
 	return holder
+
+
+## Updates a detached DebrisChunk's re-entry burning VFX, ash charring, and thruster plume scorching.
+static func update_debris_burn(holder: Node2D, d: FlightDebris, dt: float) -> void:
+	if holder == null or not is_instance_valid(holder) or d == null:
+		return
+	var dv_fwd: float = d.vx * cos(d.angle) + d.vy * sin(d.angle)
+	var dv_right: float = d.vx * sin(d.angle) - d.vy * cos(d.angle)
+	var bfx: DebrisBurnFx = holder.get_node_or_null("BurnFx") as DebrisBurnFx
+	if bfx != null:
+		bfx.set_burn(d.burn_intensity, Vector2(dv_right, -dv_fwd), d.half_size_px, dt)
+
+	var reentry_hot: float = maxf(d.burn_intensity * 0.72, clampf((d.heat_frac - 0.28) / 0.72, 0.0, 1.0) * 0.75)
+	var plume_hot: float = clampf(d.plume_heat, 0.0, 1.0)
+	for ch in holder.get_children():
+		if ch == bfx or not (ch is Node2D):
+			continue
+		var part_n := ch as Node2D
+		var base_c: float = float(part_n.get_meta("base_char", 0.0))
+		var is_sh: bool = bool(part_n.get_meta("is_shield", false))
+		var c: float = maxf(base_c, d.char_level)
+		var ash_col: Color = SHIELD_ASH_COLOR if is_sh else ASH_COLOR
+		var col: Color = Color(1.0, 1.0, 1.0, 1.0).lerp(ash_col, c)
+		if reentry_hot > 0.03:
+			col = col.lerp(EMBER_COLOR, clampf(reentry_hot * 0.52, 0.0, 0.56))
+			col.a = 1.0
+		if plume_hot > 0.02:
+			col = col.lerp(Color(1.45, 0.42, 0.10, 1.0), plume_hot)
+			col.a = 1.0
+		part_n.modulate = col

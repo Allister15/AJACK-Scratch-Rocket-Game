@@ -457,7 +457,7 @@ func ignition(points: Array, centre_px: Vector2) -> void:
 	_shake = maxf(_shake, 0.45)
 
 
-## Explosive bolts, a ring of gas thrown sideways, and glittering fragments.
+## Clean pneumatic decoupler release: cool white gas puffs and a subtle mechanical kick (no explosion flash).
 func separation(flash_px: Array, centre_px: Vector2, kind: StringName) -> void:
 	var v := Vector2(sim.vx, sim.vy)
 	var nose := Vector2(cos(sim.angle), sin(sim.angle))
@@ -466,20 +466,17 @@ func separation(flash_px: Array, centre_px: Vector2, kind: StringName) -> void:
 	var air: float = _air()
 	for px: Vector2 in flash_px:
 		var at: Vector2 = _part_point(px - centre_px)
-		for i in range(34):
+		for i in range(10):
 			var s: float = -1.0 if i % 2 == 0 else 1.0
-			var dir: Vector2 = side * s * randf_range(0.5, 1.0) + nose * randf_range(-0.28, 0.28)
+			var dir: Vector2 = side * s * randf_range(0.6, 1.0) + nose * randf_range(-0.18, 0.18)
 			if kind == &"radial_pair":
-				dir = Vector2.from_angle(randf() * TAU)
-			_spark(sim.x + at.x, sim.y + at.y, v + dir * randf_range(5.0, 24.0) * k, 0.8, 1.6)
-			if i < 18:
-				var p: Puff = _puff(sim.x + at.x + dir.x * k, sim.y + at.y + dir.y * k, v + dir * randf_range(4.0, 15.0) * k,
-					randf_range(0.7, 1.7), 0.5 * k, randf_range(2.0, 3.6) * k, Color(0.90, 0.92, 0.95, 0.55 if air > 0.05 else 0.34))
-				p.drag = 1.8 if air > 0.05 else 0.4
-				p.heat = 0.9 if i < 6 else 0.0
-				p.cool = 4.0
-	_flash_at(sim.x, sim.y, 7.0 * k, 0.55)
-	_shake = maxf(_shake, 0.5)
+				dir = side * s * randf_range(0.7, 1.0) + nose * randf_range(-0.25, 0.25)
+			var p: Puff = _puff(sim.x + at.x + dir.x * 0.4 * k, sim.y + at.y + dir.y * 0.4 * k, v + dir * randf_range(3.0, 9.0) * k,
+				randf_range(0.45, 0.95), 0.35 * k, randf_range(1.2, 2.2) * k, Color(0.90, 0.93, 0.97, 0.42 if air > 0.05 else 0.26))
+			p.drag = 2.0 if air > 0.05 else 0.35
+			p.heat = 0.0
+			p.cool = 4.0
+	_shake = maxf(_shake, 0.12)
 
 
 func touchdown(strength: float) -> void:
@@ -498,6 +495,15 @@ func debris_hit(x: float, y: float) -> void:
 		p.drag = 1.2
 	for i in range(12):
 		_spark(x, y, tan * randf_range(-16.0, 16.0) + up * randf_range(3.0, 18.0), 0.8)
+
+
+## A detached part/stage caught in thruster exhaust detonates in a mid-air fireball.
+func debris_explode(x: float, y: float, size_mult: float = 0.72) -> void:
+	var d_len: float = maxf(sqrt(x * x + y * y), 1.0)
+	var up := Vector2(x / d_len, y / d_len)
+	var sz: float = clampf(size_mult, 0.45, 1.5) * _boost()
+	_shake = maxf(_shake, 0.55)
+	_blast(x, y, up, sz, 0.72)
 
 
 ## The vehicle is lost: a blinding flash, a rolling fireball with secondary blasts, burning wreckage, then black smoke.
