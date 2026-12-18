@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="PartData" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://Script/Core/part_data.gd" id="1"]
+[ext_resource type="Texture2D" path="res://Assets/Parts/nose_blunt_icon.png" id="2"]
+[ext_resource type="Texture2D" path="res://Assets/Parts/nose_blunt_sprite.png" id="3"]
+
+[resource]
+script = ExtResource("1")
+id = &"nose_blunt"
+display_name = "Blunt Heat Nose"
+category = 0
+icon = ExtResource("2")
+sprite = ExtResource("3")
+star_cost = 0
+unlock_level = 1
+stats = {
+"drag_coeff": 0.72,
+"dry_mass_t": 0.8,
+"fuel": 0.0,
+"fuel_t": 0.0,
+"grid_h": 2,
+"grid_w": 4,
+"heat_limit": 2600.0,
+"info": "Heavy heat-shield cap built for Venus, Jupiter, and Sun-skimming re-entries.",
+"sfs_cost": 40,
+"sfs_unlock_level": 0,
+"side_mounted": false,
+"thrust": 0.0,
+"weight": 0.8
+}

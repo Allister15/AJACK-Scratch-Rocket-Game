@@ -4,14 +4,17 @@ extends Control
 signal stage_requested
 signal engine_toggle_requested
 signal chute_requested
+signal gear_requested
+signal sas_requested
 signal throttle_requested(value: float)
 signal menu_requested
 
 const CONTROL_HINTS := [
 	["W/S", "Throttle", [&"fl_throttle_up", &"fl_throttle_down"]],
-	["Z", "Max", [&"fl_throttle_max"]],
 	["SPACE", "Engine", [&"fl_engine_toggle"]],
 	["A/D", "Steer", [&"fl_pitch_left", &"fl_pitch_right"]],
+	["T", "SAS", [&"fl_sas"]],
+	["G", "Gear", [&"fl_gear"]],
 	["X", "Stage", [&"fl_stage"]],
 	["P", "Chute", [&"fl_chute"]],
 	["M", "Map", [&"fl_map"]],
@@ -36,6 +39,8 @@ var _engine_state: Label
 var _engine_btn: Button
 var _stage_btn: Button
 var _chute_btn: Button
+var _sas_btn: Button
+var _gear_btn: Button
 var _hint_panel: PanelContainer
 var _hint: Label
 var _warp_label: Label
@@ -229,7 +234,8 @@ func _build_telemetry() -> void:
 	add_child(p)
 	var rows := [
 		["alt", "ALTITUDE"], ["vvel", "VERT SPEED"], ["hvel", "HORIZ SPEED"], ["spd", "SPEED"],
-		["acc", "ACCEL"], ["atm", "AIR DENSITY"], ["q", "DYN PRESS"],
+		["acc", "ACCEL"], ["mass", "MASS / TWR"], ["heat", "THERMAL"],
+		["atm", "AIR DENSITY"], ["q", "DYN PRESS"],
 		["apo", "APOAPSIS"], ["per", "PERIAPSIS"], ["ref", "SOI BODY"], ["dtgt", "DIST TARGET"],
 	]
 	for r in rows:
@@ -340,6 +346,21 @@ func _build_right_column() -> void:
 	_chute_btn.pressed.connect(func(): chute_requested.emit())
 	v.add_child(_chute_btn)
 
+	var sys_row := HBoxContainer.new()
+	sys_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sys_row.add_theme_constant_override("separation", 8)
+	_sas_btn = Button.new()
+	_sas_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	HudStyle.style_button(_sas_btn, HudStyle.ORANGE)
+	_sas_btn.pressed.connect(func(): sas_requested.emit())
+	sys_row.add_child(_sas_btn)
+	_gear_btn = Button.new()
+	_gear_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	HudStyle.style_button(_gear_btn, HudStyle.BORDER_HI)
+	_gear_btn.pressed.connect(func(): gear_requested.emit())
+	sys_row.add_child(_gear_btn)
+	v.add_child(sys_row)
+
 
 func _build_bottom() -> void:
 	var strip := PanelContainer.new()
@@ -431,7 +452,9 @@ func _update_top() -> void:
 		FlightSim.State.CRASHED:
 			col = HudStyle.RED
 		_:
-			if status.ends_with("DESCENT") or status == "SUBORBITAL" or status == "SOLAR CORONA":
+			if status == "RE-ENTRY BURN":
+				col = HudStyle.RED if sim.heat_frac >= 0.72 else HudStyle.ORANGE
+			elif status.ends_with("DESCENT") or status == "SUBORBITAL" or status == "SOLAR CORONA":
 				col = HudStyle.AMBER
 	_txt(_status_label, status, col)
 	if col != _last_status_col:
@@ -456,6 +479,12 @@ func _update_telemetry() -> void:
 	_txt(_vals["hvel"], _signed_speed(sim.v_horiz))
 	_txt(_vals["spd"], FlightFormat.speed(sim.speed))
 	_txt(_vals["acc"], "%.1f m/s² (%.2fg)" % [sim.accel_proper, sim.accel_proper / 9.8])
+	var twr_col: Color = HudStyle.RED if (sim.state == FlightSim.State.PAD and sim.twr_max < 1.0) else HudStyle.TEXT
+	_txt(_vals["mass"], "%.1f t  |  TWR %.2f" % [sim.mass_now_t, sim.twr_max], twr_col)
+	var burning: bool = sim.burn_intensity >= 0.20
+	var h_col: Color = HudStyle.RED if sim.heat_frac >= 0.72 else (HudStyle.ORANGE if burning else (HudStyle.AMBER if sim.heat_frac >= 0.40 else HudStyle.MUTED))
+	var h_txt: String = ("%.0f / %.0f K  BURN" % [sim.heat_k, sim.heat_limit_k]) if burning else ("%.0f / %.0f K" % [sim.heat_k, sim.heat_limit_k])
+	_txt(_vals["heat"], h_txt, h_col)
 	if sim.air_rho > 1.0e-6:
 		_txt(_vals["atm"], "%.3f kg/m³" % sim.air_rho, HudStyle.AMBER)
 		_txt(_vals["q"], "%.1f kPa" % (sim.dyn_q / 1000.0), HudStyle.AMBER if sim.dyn_q > 20000.0 else HudStyle.TEXT)
@@ -512,7 +541,9 @@ func _update_systems() -> void:
 			if row.get("fill", Color(0.0, 0.0, 0.0, 0.0)) != fill:
 				row["fill"] = fill
 				HudStyle.style_bar(bar, fill)
-			_txt(foot, "FUEL %d%% | %s | %.0f m/s²" % [int(roundf(frac * 100.0)), st.engine_name, st.accel],
+			var f_rem_t: float = sim.fuel[i]
+			var f_max_t: float = sim.fuel_max[i]
+			_txt(foot, "%.1f/%.0ft | %.0fkN | Isp %.0fs" % [f_rem_t, f_max_t, st.thrust_kn, st.isp_s],
 				HudStyle.MUTED)
 	_txt(_vals["dv"], FlightFormat.speed(sim.delta_v_remaining()))
 
@@ -533,6 +564,20 @@ func _update_systems() -> void:
 		_chute_btn.text = chute_text
 	_chute_btn.disabled = not sim.chute_open and sim.chute_blocked_reason() != ""
 
+	var sas_text: String = "SAS: ON [T]" if sim.sas_on else "SAS: OFF [T]"
+	if _sas_btn.text != sas_text:
+		_sas_btn.text = sas_text
+	_sas_btn.disabled = sim.state == FlightSim.State.CRASHED
+	_sas_btn.modulate = Color(1.0, 1.0, 1.0, 1.0) if sim.sas_on else Color(0.75, 0.77, 0.80, 0.8)
+
+	var cur_st: RocketSpec.StageSpec = spec.stages[sim.stage_index]
+	var gear_text: String = "NO GEAR"
+	if cur_st.has_landing_gear:
+		gear_text = "GEAR: OUT [G]" if sim.gear_deployed else "GEAR: IN [G]"
+	if _gear_btn.text != gear_text:
+		_gear_btn.text = gear_text
+	_gear_btn.disabled = not cur_st.has_landing_gear or sim.state == FlightSim.State.CRASHED
+
 
 func _update_bottom() -> void:
 	for c in _chips:
@@ -550,9 +595,15 @@ func _update_bottom() -> void:
 	_txt(_warp_label, w_txt, HudStyle.AMBER if w > 1 else HudStyle.MUTED)
 	var hint: String = ""
 	if sim.state == FlightSim.State.PAD and not sim.throttle_on:
-		hint = "Target: %s [T]  |  M Solar Map  |  SPACE Ignite  |  X Stage" % sim.world.dest_name
+		if sim.twr_max < 1.0:
+			hint = "WARNING: TWR %.2f < 1.00 — too heavy for Earth liftoff! Return to Workshop to add thrust." % sim.twr_max
+		else:
+			hint = "Target: %s [TAB]  |  M Solar Map  |  SPACE Ignite  |  T SAS  |  G Gear" % sim.world.dest_name
 	elif sim.state == FlightSim.State.PAD and sim.throttle_on:
-		hint = "Increase throttle until thrust exceeds gravity to lift off"
+		if sim.twr_max < 1.0:
+			hint = "TWR %.2f < 1.00 — thrust cannot lift %.1f t rocket off Earth!" % [sim.twr_max, sim.mass_now_t]
+		else:
+			hint = "Increase throttle until thrust exceeds gravity to lift off"
 	elif sim.state == FlightSim.State.FLYING:
 		hint = _flight_hint()
 	_txt(_hint, hint)
@@ -560,6 +611,17 @@ func _update_bottom() -> void:
 
 
 func _flight_hint() -> String:
+	if sim.burn_intensity >= 0.25:
+		var cur_st: RocketSpec.StageSpec = spec.stages[sim.stage_index]
+		if cur_st.has_heat_shield and not sim.shield_can_protect:
+			return "HEAT SHIELD COVERED — press X to stage off lower rocket before burning up!"
+		if cur_st.has_heat_shield and sim.shield_coverage < 0.55:
+			return "HEAT SHIELD MISALIGNED — rotate craft so Heat Shield faces into the flames!"
+		if sim.heat_frac >= 0.72:
+			return "CRITICAL HEAT — exposed hull about to explode! Brake retrograde immediately!"
+		if cur_st.has_heat_shield:
+			return "RE-ENTRY BURN — Heat Shield absorbing plasma (keep pointed into flames)"
+		return "NO HEAT SHIELD — exposed hull burning up! Brake retrograde or craft will explode!"
 	if sim.probe_scan_progress > 0.0 and sim.probe_scan_progress < 1.0:
 		return "PROBING %s ATMOSPHERE - %d%%" % [sim.world.body_name(sim.ref_body), int(roundf(sim.probe_scan_progress * 100.0))]
 	if sim.chute_open:

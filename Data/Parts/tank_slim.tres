@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="PartData" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://Script/Core/part_data.gd" id="1"]
+[ext_resource type="Texture2D" path="res://Assets/Parts/tank_slim_icon.png" id="2"]
+[ext_resource type="Texture2D" path="res://Assets/Parts/tank_slim_sprite.png" id="3"]
+
+[resource]
+script = ExtResource("1")
+id = &"tank_slim"
+display_name = "Slim Tank (10t)"
+category = 1
+icon = ExtResource("2")
+sprite = ExtResource("3")
+star_cost = 0
+unlock_level = 1
+stats = {
+"dry_mass_t": 0.85,
+"fuel": 0.714,
+"fuel_t": 10.0,
+"grid_h": 4,
+"grid_w": 2,
+"heat_limit": 1250.0,
+"info": "Ultralight narrow tank (1-cell wide). Great for side tanks and par-weight upper stages.",
+"sfs_cost": 90,
+"sfs_unlock_level": 0,
+"side_mounted": false,
+"strength": 5.0,
+"thrust": 0.0,
+"weight": 0.85
+}

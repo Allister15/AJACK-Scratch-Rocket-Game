@@ -57,6 +57,9 @@ func refresh() -> void:
 	level_label.visible = state == PartData.State.LEVEL_LOCKED
 	level_label.text = "Unlocks at level %d" % part.unlock_level
 	mouse_default_cursor_shape = Control.CURSOR_DRAG if owned else Control.CURSOR_POINTING_HAND
+	var spec_line: String = part.short_spec_line()
+	var info_line: String = part.stat_s("info")
+	tooltip_text = part.display_name + ("\n" + spec_line if spec_line != "" else "") + ("\n" + info_line if info_line != "" else "")
 
 # Built-in Godot drag and drop: returning data starts a drag.
 func _get_drag_data(_at: Vector2) -> Variant:

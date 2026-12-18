@@ -13,26 +13,67 @@ var _tabs := {}
 var _pending: PartData
 
 
+func _make_tab(tab_name: String, label: String, icon_tex: Texture2D) -> Button:
+	var b := Button.new()
+	b.name = tab_name
+	b.custom_minimum_size = Vector2(116, 80)
+	b.focus_mode = Control.FOCUS_NONE
+	b.theme_type_variation = &"TabBtn"
+	b.toggle_mode = true
+	b.text = label
+	b.icon = icon_tex
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	return b
+
+
+func _load_tab_icon(res_path: String) -> Texture2D:
+	if ResourceLoader.exists(res_path):
+		var tex := load(res_path) as Texture2D
+		if tex != null:
+			return tex
+	var abs_path: String = ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(abs_path):
+		var img := Image.new()
+		if img.load(abs_path) == OK:
+			return ImageTexture.create_from_image(img)
+	return null
+
+
 func _ready() -> void:
 	var tabs_box: VBoxContainer = %EngineTab.get_parent() as VBoxContainer
-	var sep_tab := Button.new()
-	sep_tab.name = "StageTab"
-	sep_tab.custom_minimum_size = Vector2(116, 104)
-	sep_tab.focus_mode = Control.FOCUS_NONE
-	sep_tab.theme_type_variation = &"TabBtn"
-	sep_tab.toggle_mode = true
-	sep_tab.text = "STAGES"
-	sep_tab.icon = SeparatorArt.tab_icon()
-	sep_tab.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sep_tab.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	tabs_box.add_theme_constant_override("separation", 4)
+
+	var capsule_tab: Button = _make_tab("CapsuleTab", "CAPSULES", _load_tab_icon("res://Assets/UI/tab_capsule.png"))
+	var gear_tab: Button = _make_tab("GearTab", "GEAR", _load_tab_icon("res://Assets/UI/tab_gear.png"))
+	var special_tab: Button = _make_tab("SpecialTab", "SPECIAL", _load_tab_icon("res://Assets/UI/tab_special.png"))
+	var sep_tab: Button = _make_tab("StageTab", "STAGES", SeparatorArt.tab_icon())
+
+	tabs_box.add_child(capsule_tab)
+	tabs_box.add_child(gear_tab)
+	tabs_box.add_child(special_tab)
 	tabs_box.add_child(sep_tab)
-	tabs_box.move_child(sep_tab, %EngineTab.get_index() + 1)
+
+	var ordered_tabs: Array[Button] = [
+		%NoseTab, capsule_tab, %BodyTab, %FinsTab, %EngineTab,
+		gear_tab, special_tab, sep_tab, %StickerTab,
+	]
+	for idx in range(ordered_tabs.size()):
+		var tb: Button = ordered_tabs[idx]
+		tabs_box.move_child(tb, idx)
+		tb.custom_minimum_size = Vector2(116, 80)
+		tb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		tb.add_theme_constant_override("icon_max_width", 28)
+		tb.add_theme_font_size_override("font_size", 13)
 
 	_tabs = {
 		PartData.Category.NOSE: %NoseTab,
+		PartData.Category.CAPSULE: capsule_tab,
 		PartData.Category.BODY: %BodyTab,
 		PartData.Category.FINS: %FinsTab,
 		PartData.Category.ENGINE: %EngineTab,
+		PartData.Category.LANDING_GEAR: gear_tab,
+		PartData.Category.SPECIAL: special_tab,
 		PartData.Category.SEPARATOR: sep_tab,
 		PartData.Category.STICKER: %StickerTab,
 	}

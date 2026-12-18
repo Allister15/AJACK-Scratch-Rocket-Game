@@ -135,6 +135,10 @@ func body_wind_accel(id: StringName) -> float:
 	return float(get_body(id).get("wind_accel", 0.0))
 
 
+func body_ambient_heat(id: StringName) -> float:
+	return float(get_body(id).get("ambient_heat_rate", 0.0))
+
+
 func body_mission_type(id: StringName) -> String:
 	return String(get_body(id).get("mission_type", "landing"))
 

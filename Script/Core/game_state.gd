@@ -23,6 +23,7 @@ var xp := 40
 var owned: Dictionary = {}
 var blueprint := RocketBlueprint.new()
 var parts: Dictionary = {}
+var sfs_data: SfsData = SfsData.new()
 var destination: StringName = &"moon"
 var visited: Dictionary = {}
 
@@ -45,14 +46,47 @@ func _starter_rocket() -> RocketBlueprint:
 	bp.add_part(&"double_nozzle", 10, 25)
 	return bp
 
+const _HYDRATE_KEYS: Array[String] = [
+	"dry_mass_t", "fuel_t", "thrust_kn", "isp_s", "gimbal", "shake",
+	"drag_coeff", "aero_steady", "heat_limit", "torque", "is_command", "capsule_role",
+	"chute_drag", "max_safe_deploy_speed", "is_parachute", "strength",
+	"sep_impulse", "is_separator", "is_engine", "is_booster",
+	"max_touchdown_speed", "is_landing_gear", "is_heat_shield", "kind", "info",
+]
+
 func _load_parts() -> void:
+	sfs_data.load_all()
 	for file in DirAccess.get_files_at(PARTS_DIR):
 		var f := file.trim_suffix(".remap")
 		if f.ends_with(".tres"):
 			var p := load(PARTS_DIR + f) as PartData
 			if p:
 				SeparatorArt.apply_part_textures(p)
+				_hydrate_part_stats(p)
 				parts[p.id] = p
+
+
+func _hydrate_part_stats(p: PartData) -> void:
+	var meta: Dictionary = sfs_data.get_any_part_stats(String(p.id))
+	if meta.is_empty():
+		return
+	var merged: Dictionary = p.stats.duplicate()
+	for k in _HYDRATE_KEYS:
+		if meta.has(k):
+			merged[k] = meta[k]
+	if p.id == &"heat_shield":
+		merged["is_heat_shield"] = true
+	if meta.has("cost"):
+		merged["sfs_cost"] = int(meta["cost"])
+	if meta.has("unlock_level"):
+		merged["sfs_unlock_level"] = int(meta["unlock_level"])
+	# Keep legacy normalized keys synced for any UI/helper reading them
+	merged["weight"] = float(merged.get("dry_mass_t", merged.get("weight", 1.0)))
+	if float(merged.get("fuel_t", 0.0)) > 0.0:
+		merged["fuel"] = float(merged["fuel_t"])
+	if float(merged.get("thrust_kn", 0.0)) > 0.0:
+		merged["thrust"] = float(merged["thrust_kn"])
+	p.stats = merged
 
 func get_part(id: StringName) -> PartData:
 	return parts.get(id, null)

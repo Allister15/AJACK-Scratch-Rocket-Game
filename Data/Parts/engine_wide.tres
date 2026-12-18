@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="PartData" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://Script/Core/part_data.gd" id="1"]
+[ext_resource type="Texture2D" path="res://Assets/Parts/engine_wide_icon.png" id="2"]
+[ext_resource type="Texture2D" path="res://Assets/Parts/engine_wide_sprite.png" id="3"]
+
+[resource]
+script = ExtResource("1")
+id = &"engine_wide"
+display_name = "Wide Space Engine"
+category = 3
+icon = ExtResource("2")
+sprite = ExtResource("3")
+star_cost = 0
+unlock_level = 1
+stats = {
+"dry_mass_t": 1.6,
+"fuel": 0.0,
+"fuel_t": 0.0,
+"gimbal": 7.0,
+"grid_h": 2,
+"grid_w": 4,
+"heat_limit": 1700.0,
+"info": "Vacuum nozzle (240 kN, Isp 430s!). Weak for Earth liftoff, unbeatable in deep space.",
+"is_engine": true,
+"isp_s": 430.0,
+"sfs_cost": 350,
+"sfs_unlock_level": 0,
+"shake": 4.0,
+"side_mounted": false,
+"thrust": 0.87,
+"thrust_kn": 240.0,
+"weight": 1.6
+}

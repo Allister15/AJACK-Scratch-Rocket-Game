@@ -6,8 +6,8 @@ class_name AssemblyBay extends Control
 ## Shift+Drag sub-stack/whole-rocket moving, 2x mirror symmetry, magnetic auto-snap,
 ## rotation, scroll zoom, and empty-space or middle-mouse panning.
 
-signal part_place_requested(part_id: StringName, gx: int, gy: int, rot: int, flip_h: bool, mirror: bool)
-signal part_move_requested(uid: int, new_gx: int, new_gy: int, new_flip: bool, mirror_uid: int)
+signal part_place_requested(part_id: StringName, gx: int, gy: int, rot: int, flip_h: bool, mirror: bool, fit_w: int, fit_h: int)
+signal part_move_requested(uid: int, new_gx: int, new_gy: int, new_flip: bool, mirror_uid: int, new_fit_w: int, new_fit_h: int, new_rot: int)
 signal part_group_move_requested(uids: Array, dx: int, dy: int)
 signal part_delete_requested(uids: Array)
 signal part_selected(uid: int)
@@ -42,6 +42,8 @@ var _hover_part_id: StringName = &""
 var _hover_gx: int = -1
 var _hover_gy: int = -1
 var _hover_rot: int = 0
+var _hover_fit_w: int = 0
+var _hover_fit_h: int = 0
 var _hover_valid: bool = false
 var _shake_time: float = 0.0
 var _clock: float = 0.0
@@ -161,7 +163,7 @@ func _find_mirror_uid(uid: int) -> int:
 	if p.is_empty():
 		return -1
 	var pd: PartData = GameState.get_part(StringName(p["part_id"]))
-	var sz: Vector2i = RocketBlueprint.grid_size_for(pd, int(p.get("rot", 0)))
+	var sz: Vector2i = RocketBlueprint.grid_size_for(pd, int(p.get("rot", 0)), int(p.get("fit_w", 0)), int(p.get("fit_h", 0)))
 	var mgx: int = _mirror_gx(int(p["gx"]), sz.x)
 	if mgx == int(p["gx"]):
 		return -1
@@ -221,7 +223,7 @@ func _can_move_group(uids: Array[int], dx: int, dy: int) -> bool:
 			continue
 		var pd: PartData = GameState.get_part(StringName(p["part_id"]))
 		var rot: int = int(p.get("rot", 0))
-		var sz: Vector2i = RocketBlueprint.grid_size_for(pd, rot)
+		var sz: Vector2i = RocketBlueprint.grid_size_for(pd, rot, int(p.get("fit_w", 0)), int(p.get("fit_h", 0)))
 		var nx: int = int(p["gx"]) + dx
 		var ny: int = int(p["gy"]) + dy
 		if nx < 0 or ny < 0 or nx + sz.x > RocketBlueprint.GRID_COLS or ny + sz.y > RocketBlueprint.GRID_ROWS:
@@ -239,30 +241,98 @@ func _can_move_group(uids: Array[int], dx: int, dy: int) -> bool:
 	return true
 
 
-func _pos_to_cell(local_pos: Vector2, part_id: StringName, rot: int, ignore_uid: int = -1, ignore_uid2: int = -1) -> Vector2i:
+func _default_flip_for(part: PartData, gx: int, sz: Vector2i) -> bool:
+	if part == null:
+		return false
+	var cx: float = float(gx) + float(sz.x) * 0.5
+	var mid: float = float(RocketBlueprint.GRID_COLS) * 0.5
+	if part.id == &"side_separator":
+		return cx < mid
+	if RocketBlueprint.is_side_mounted(part):
+		return cx >= mid
+	return false
+
+
+func _append_cand(candidates: Array, cell: Vector2i, rot: int, fit_w: int = 0, fit_h: int = 0) -> void:
+	candidates.append({"cell": cell, "fit_w": fit_w, "fit_h": fit_h, "rot": rot})
+
+
+func _append_aligned_vertical(candidates: Array, orct: Rect2i, sz: Vector2i, y_pos: int, rot: int, allow_slim_fit: bool = false, allow_straddle: bool = false) -> void:
+	if allow_slim_fit and (rot % 180) == 0 and orct.size.x < sz.x:
+		_append_cand(candidates, Vector2i(orct.position.x, y_pos), rot, orct.size.x, 0)
+		return
+	_append_cand(candidates, Vector2i(orct.position.x, y_pos), rot, 0, 0)
+	if sz.x != orct.size.x:
+		_append_cand(candidates, Vector2i(orct.position.x + ((orct.size.x - sz.x) >> 1), y_pos), rot, 0, 0)
+		_append_cand(candidates, Vector2i(orct.end.x - sz.x, y_pos), rot, 0, 0)
+	if allow_straddle and (rot % 180) == 0:
+		_append_cand(candidates, Vector2i(orct.end.x - (sz.x >> 1), y_pos), rot, 0, 0)
+		_append_cand(candidates, Vector2i(orct.position.x - (sz.x >> 1), y_pos), rot, 0, 0)
+
+
+## Auto-orients Heat Shields outward: curved ablative dome DOWN (0°) when mounted under a capsule/tank
+## (Apollo/SFS retrograde reentry), and flips dome UP (180°) when capping the top of a rocket!
+func _shield_auto_rot(gx: int, gy: int, w: int, h: int, base_rot: int, ignore_uid: int, ignore_uid2: int) -> int:
+	if (base_rot % 180) != 0 or blueprint == null:
+		return base_rot
+	var has_above: bool = false
+	var has_below: bool = false
+	for other_v in blueprint.parts:
+		var other: Dictionary = other_v
+		var ouid: int = int(other["uid"])
+		if ouid == ignore_uid or ouid == ignore_uid2:
+			continue
+		var opd: PartData = GameState.get_part(StringName(other["part_id"]))
+		if opd == null or RocketBlueprint.is_side_mounted(opd) or RocketBlueprint.is_overlay_fins(opd) or opd.category == PartData.Category.STICKER:
+			continue
+		var orct: Rect2i = blueprint.get_part_rect(other)
+		if orct.position.x < gx + w and orct.end.x > gx:
+			if orct.end.y == gy:
+				has_above = true
+			elif orct.position.y == gy + h:
+				has_below = true
+	if has_above:
+		return 0
+	if has_below:
+		return 180
+	return base_rot
+
+
+func _pos_to_placement(local_pos: Vector2, part_id: StringName, rot: int, ignore_uid: int = -1, ignore_uid2: int = -1) -> Dictionary:
 	var origin: Vector2 = _grid_origin()
 	var cell: float = _cell_px()
 	var pd: PartData = GameState.get_part(part_id)
 	var sz: Vector2i = RocketBlueprint.grid_size_for(pd, rot)
-	var raw_gx: float = (local_pos.x - origin.x) / cell - float(sz.x) * 0.5
-	var raw_gy: float = (local_pos.y - origin.y) / cell - float(sz.y) * 0.5
+	var cursor_cx: float = (local_pos.x - origin.x) / cell
+	var cursor_cy: float = (local_pos.y - origin.y) / cell
+	var raw_gx: float = cursor_cx - float(sz.x) * 0.5
+	var raw_gy: float = cursor_cy - float(sz.y) * 0.5
 	var gx: int = int(roundf(raw_gx))
 	var gy: int = int(roundf(raw_gy))
 
 	if not auto_snap or blueprint == null or pd == null:
-		return Vector2i(gx, gy)
+		return {"cell": Vector2i(gx, gy), "fit_w": 0, "fit_h": 0, "auto_rot": rot}
 
-	# Magnetic SFS Auto-Snap: supports unlimited stacked & side-by-side tanks, multi-engine clusters,
-	# wide multi-separator stages, and flush wrapping of Engines with Stage Separators & Bodies with Fins!
+	# Magnetic SFS Auto-Snap: dynamically fits ALL parts (noses, capsules, parachutes, heat shields,
+	# engines, stage separators, overlay fins, tall side wings) to slim, small, medium, large, and wide bodies!
 	var center_gx: int = (RocketBlueprint.GRID_COLS - sz.x) >> 1
 	if blueprint.parts.is_empty():
 		if absf(raw_gx - float(center_gx)) < 3.0:
 			gx = center_gx
-		return Vector2i(gx, gy)
+		return {"cell": Vector2i(gx, gy), "fit_w": 0, "fit_h": 0, "auto_rot": rot}
 
 	var best := Vector2i(gx, gy)
+	var best_fit_w: int = 0
+	var best_fit_h: int = 0
+	var best_rot: int = rot
 	var best_d: float = 2.6
-	var candidates: Array[Vector2i] = []
+	var candidates: Array = []
+	var is_vsep: bool = RocketBlueprint.is_vertical_separator(pd)
+	var is_booster: bool = bool(pd.stats.get("is_booster", false))
+	var is_chute: bool = bool(pd.stats.get("is_parachute", false))
+	var is_shield: bool = bool(pd.stats.get("is_heat_shield", false))
+	var is_side_wing: bool = pd.category == PartData.Category.FINS and RocketBlueprint.is_side_mounted(pd)
+	var is_ov_fins: bool = RocketBlueprint.is_overlay_fins(pd)
 
 	for other_v in blueprint.parts:
 		var other: Dictionary = other_v
@@ -273,67 +343,139 @@ func _pos_to_cell(local_pos: Vector2, part_id: StringName, rot: int, ignore_uid:
 		var opd: PartData = GameState.get_part(StringName(other["part_id"]))
 		if opd == null:
 			continue
+		var o_vsep: bool = RocketBlueprint.is_vertical_separator(opd)
+		var o_stackable: bool = opd.category == PartData.Category.BODY \
+			or opd.category == PartData.Category.CAPSULE \
+			or bool(opd.stats.get("is_heat_shield", false)) \
+			or bool(opd.stats.get("is_parachute", false)) \
+			or bool(opd.stats.get("is_booster", false))
+		var o_side_host: bool = opd.category == PartData.Category.BODY \
+			or opd.category == PartData.Category.CAPSULE \
+			or bool(opd.stats.get("is_booster", false))
 
-		if pd.id == &"stage_separator":
-			if opd.category == PartData.Category.ENGINE:
-				candidates.append(Vector2i(orct.position.x, orct.position.y))
-				candidates.append(Vector2i(orct.position.x, orct.end.y))
-			elif opd.category == PartData.Category.BODY:
-				candidates.append(Vector2i(orct.position.x, orct.end.y))
-				candidates.append(Vector2i(orct.position.x, orct.position.y - sz.y))
-			elif opd.id == &"stage_separator":
-				candidates.append(Vector2i(orct.position.x - sz.x, orct.position.y))
-				candidates.append(Vector2i(orct.end.x, orct.position.y))
-		elif pd.id == &"side_separator" and opd.category == PartData.Category.BODY:
-			candidates.append(Vector2i(orct.position.x - sz.x, orct.position.y + 1))
-			candidates.append(Vector2i(orct.end.x, orct.position.y + 1))
-			candidates.append(Vector2i(orct.position.x - sz.x, orct.position.y + 2))
-			candidates.append(Vector2i(orct.end.x, orct.position.y + 2))
-		elif pd.category == PartData.Category.FINS and opd.category == PartData.Category.BODY:
-			candidates.append(Vector2i(orct.position.x, orct.end.y - sz.y))
-		elif pd.category == PartData.Category.NOSE:
-			if opd.category == PartData.Category.BODY:
-				candidates.append(Vector2i(orct.position.x, orct.position.y - sz.y))
-			elif opd.category == PartData.Category.NOSE:
-				candidates.append(Vector2i(orct.position.x - sz.x, orct.position.y))
-				candidates.append(Vector2i(orct.end.x, orct.position.y))
-		elif pd.category == PartData.Category.ENGINE:
-			if opd.id == &"stage_separator":
-				candidates.append(Vector2i(orct.position.x, orct.position.y))
-			elif opd.category == PartData.Category.BODY:
-				candidates.append(Vector2i(orct.position.x, orct.end.y))
-			elif opd.category == PartData.Category.ENGINE:
-				candidates.append(Vector2i(orct.position.x - sz.x, orct.position.y))
-				candidates.append(Vector2i(orct.end.x, orct.position.y))
-		elif pd.category == PartData.Category.BODY:
-			# Unlimited multi-tank stacking: above, below, AND flush side-by-side on the same stage!
+		if is_vsep:
+			if opd.category == PartData.Category.ENGINE or bool(opd.stats.get("is_heat_shield", false)):
+				_append_aligned_vertical(candidates, orct, sz, orct.position.y, rot, true, true)
+				_append_aligned_vertical(candidates, orct, sz, orct.end.y, rot, true, true)
+			elif o_stackable:
+				_append_aligned_vertical(candidates, orct, sz, orct.end.y, rot, true, true)
+				_append_aligned_vertical(candidates, orct, sz, orct.position.y - sz.y, rot, true, true)
+			elif o_vsep:
+				_append_cand(candidates, Vector2i(orct.position.x - sz.x, orct.position.y), rot)
+				_append_cand(candidates, Vector2i(orct.end.x, orct.position.y), rot)
+		elif pd.id == &"side_separator" and o_side_host:
+			if orct.size.y <= sz.y:
+				_append_cand(candidates, Vector2i(orct.position.x - sz.x, orct.position.y), rot)
+				_append_cand(candidates, Vector2i(orct.end.x, orct.position.y), rot)
+			else:
+				_append_cand(candidates, Vector2i(orct.position.x - sz.x, orct.position.y + 1), rot)
+				_append_cand(candidates, Vector2i(orct.end.x, orct.position.y + 1), rot)
+				if orct.size.y >= sz.y + 2:
+					_append_cand(candidates, Vector2i(orct.position.x - sz.x, orct.position.y + 2), rot)
+					_append_cand(candidates, Vector2i(orct.end.x, orct.position.y + 2), rot)
+		elif is_side_wing and o_side_host:
+			var fh_w: int = orct.size.y if ((rot % 180) == 0 and orct.size.y < sz.y) else 0
+			var eff_hw: int = fh_w if fh_w > 0 else sz.y
+			_append_cand(candidates, Vector2i(orct.position.x - sz.x, orct.end.y - eff_hw), rot, 0, fh_w)
+			_append_cand(candidates, Vector2i(orct.end.x, orct.end.y - eff_hw), rot, 0, fh_w)
+		elif is_ov_fins and opd.category == PartData.Category.BODY:
+			var fw_f: int = orct.size.x if ((rot % 180) == 0 and orct.size.x < sz.x) else 0
+			var fh_f: int = orct.size.y if ((rot % 180) == 0 and orct.size.y < sz.y) else 0
+			var eff_hf: int = fh_f if fh_f > 0 else sz.y
+			_append_cand(candidates, Vector2i(orct.position.x, orct.end.y - eff_hf), rot, fw_f, fh_f)
+			if (rot % 180) == 0 and fw_f == 0:
+				_append_cand(candidates, Vector2i(orct.end.x - (sz.x >> 1), orct.end.y - eff_hf), rot, 0, fh_f)
+				_append_cand(candidates, Vector2i(orct.position.x - (sz.x >> 1), orct.end.y - eff_hf), rot, 0, fh_f)
+		elif pd.category == PartData.Category.LANDING_GEAR and o_side_host:
+			_append_cand(candidates, Vector2i(orct.position.x - sz.x, orct.end.y - sz.y), rot)
+			_append_cand(candidates, Vector2i(orct.end.x, orct.end.y - sz.y), rot)
+			_append_cand(candidates, Vector2i(orct.position.x - sz.x, orct.end.y - sz.y + 1), rot)
+			_append_cand(candidates, Vector2i(orct.end.x, orct.end.y - sz.y + 1), rot)
+		elif is_booster:
 			if opd.id == &"side_separator":
-				candidates.append(Vector2i(orct.position.x - sz.x, orct.position.y - 1))
-				candidates.append(Vector2i(orct.end.x, orct.position.y - 1))
-			elif opd.category == PartData.Category.BODY:
-				candidates.append(Vector2i(orct.position.x, orct.end.y))
-				candidates.append(Vector2i(orct.position.x, orct.position.y - sz.y))
-				candidates.append(Vector2i(orct.position.x - sz.x, orct.position.y))
-				candidates.append(Vector2i(orct.end.x, orct.position.y))
-			elif opd.id == &"stage_separator":
-				candidates.append(Vector2i(orct.position.x, orct.end.y))
-				candidates.append(Vector2i(orct.position.x, orct.position.y - sz.y))
+				_append_cand(candidates, Vector2i(orct.position.x - sz.x, orct.position.y - 1), rot)
+				_append_cand(candidates, Vector2i(orct.end.x, orct.position.y - 1), rot)
+			elif o_side_host:
+				_append_cand(candidates, Vector2i(orct.position.x - sz.x, orct.position.y), rot)
+				_append_cand(candidates, Vector2i(orct.end.x, orct.position.y), rot)
+				_append_cand(candidates, Vector2i(orct.position.x - sz.x, orct.end.y - sz.y), rot)
+				_append_cand(candidates, Vector2i(orct.end.x, orct.end.y - sz.y), rot)
+		elif pd.category == PartData.Category.NOSE:
+			if o_stackable or o_vsep:
+				var top_y: int = orct.position.y - sz.y
+				_append_aligned_vertical(candidates, orct, sz, top_y, rot, true, true)
 			elif opd.category == PartData.Category.NOSE:
-				candidates.append(Vector2i(orct.position.x, orct.end.y))
+				_append_cand(candidates, Vector2i(orct.position.x - sz.x, orct.position.y), rot)
+				_append_cand(candidates, Vector2i(orct.end.x, orct.position.y), rot)
+		elif pd.category == PartData.Category.CAPSULE or is_chute or is_shield:
+			if is_shield and o_vsep:
+				# Heat Shield can snap directly INSIDE a vertical Stage Separator (or above/below it)!
+				_append_aligned_vertical(candidates, orct, sz, orct.position.y, rot, true, true)
+				_append_aligned_vertical(candidates, orct, sz, orct.position.y - sz.y, rot, true, true)
+				_append_aligned_vertical(candidates, orct, sz, orct.end.y, rot, true, true)
+			elif o_stackable or o_vsep:
+				_append_aligned_vertical(candidates, orct, sz, orct.position.y - sz.y, rot, true, true)
+				_append_aligned_vertical(candidates, orct, sz, orct.end.y, rot, true, true)
+			elif opd.category == PartData.Category.NOSE:
+				_append_aligned_vertical(candidates, orct, sz, orct.end.y, rot, true, true)
 			elif opd.category == PartData.Category.ENGINE:
-				candidates.append(Vector2i(orct.position.x, orct.position.y - sz.y))
-				candidates.append(Vector2i(orct.position.x, orct.end.y))
+				_append_aligned_vertical(candidates, orct, sz, orct.position.y - sz.y, rot, true, true)
+		elif pd.category == PartData.Category.ENGINE:
+			if o_vsep:
+				_append_aligned_vertical(candidates, orct, sz, orct.position.y, rot, true, true)
+			elif o_stackable:
+				_append_aligned_vertical(candidates, orct, sz, orct.end.y, rot, true, true)
+			elif opd.category == PartData.Category.ENGINE:
+				_append_cand(candidates, Vector2i(orct.position.x - sz.x, orct.position.y), rot)
+				_append_cand(candidates, Vector2i(orct.end.x, orct.position.y), rot)
+		elif pd.category == PartData.Category.BODY:
+			if opd.id == &"side_separator":
+				_append_cand(candidates, Vector2i(orct.position.x - sz.x, orct.position.y - 1), rot)
+				_append_cand(candidates, Vector2i(orct.end.x, orct.position.y - 1), rot)
+			elif o_stackable:
+				_append_aligned_vertical(candidates, orct, sz, orct.end.y, rot)
+				_append_aligned_vertical(candidates, orct, sz, orct.position.y - sz.y, rot)
+				_append_cand(candidates, Vector2i(orct.position.x - sz.x, orct.position.y), rot)
+				_append_cand(candidates, Vector2i(orct.end.x, orct.position.y), rot)
+			elif o_vsep:
+				_append_aligned_vertical(candidates, orct, sz, orct.end.y, rot)
+				_append_aligned_vertical(candidates, orct, sz, orct.position.y - sz.y, rot)
+			elif opd.category == PartData.Category.NOSE:
+				_append_aligned_vertical(candidates, orct, sz, orct.end.y, rot)
+			elif opd.category == PartData.Category.ENGINE:
+				_append_aligned_vertical(candidates, orct, sz, orct.position.y - sz.y, rot)
+				_append_aligned_vertical(candidates, orct, sz, orct.end.y, rot)
 
-	for c in candidates:
-		var d: float = Vector2(float(c.x) - raw_gx, float(c.y) - raw_gy).length()
-		if d < best_d and bool(blueprint.can_place(part_id, c.x, c.y, rot, ignore_uid, ignore_uid2)["valid"]):
+	for cand_v in candidates:
+		var cand: Dictionary = cand_v
+		var c: Vector2i = cand["cell"]
+		var fw: int = int(cand["fit_w"])
+		var fh: int = int(cand["fit_h"])
+		var crot: int = int(cand["rot"])
+		var csz: Vector2i = RocketBlueprint.grid_size_for(pd, crot, fw, fh)
+		var c_cx: float = float(c.x) + float(csz.x) * 0.5
+		var c_cy: float = float(c.y) + float(csz.y) * 0.5
+		var d: float = Vector2(c_cx - cursor_cx, c_cy - cursor_cy).length()
+		if d < best_d and bool(blueprint.can_place(part_id, c.x, c.y, crot, ignore_uid, ignore_uid2, fw, fh)["valid"]):
 			best_d = d
 			best = c
+			best_fit_w = fw
+			best_fit_h = fh
+			best_rot = crot
 
-	if best == Vector2i(gx, gy) and absf(raw_gx - float(center_gx)) < 1.3:
+	if best == Vector2i(gx, gy) and best_fit_w == 0 and best_fit_h == 0 and absf(raw_gx - float(center_gx)) < 1.3:
 		if bool(blueprint.can_place(part_id, center_gx, gy, rot, ignore_uid, ignore_uid2)["valid"]):
 			best = Vector2i(center_gx, gy)
-	return best
+
+	if is_shield:
+		var bsz: Vector2i = RocketBlueprint.grid_size_for(pd, best_rot, best_fit_w, best_fit_h)
+		best_rot = _shield_auto_rot(best.x, best.y, bsz.x, bsz.y, best_rot, ignore_uid, ignore_uid2)
+
+	return {"cell": best, "fit_w": best_fit_w, "fit_h": best_fit_h, "auto_rot": best_rot}
+
+
+func _pos_to_cell(local_pos: Vector2, part_id: StringName, rot: int, ignore_uid: int = -1, ignore_uid2: int = -1) -> Vector2i:
+	return _pos_to_placement(local_pos, part_id, rot, ignore_uid, ignore_uid2)["cell"] as Vector2i
 
 
 # ------------------------------------------------------------------ external drag from PartsTray
@@ -344,12 +486,15 @@ func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
 		_hover_part_id = &""
 		_redraw()
 		return false
-	var cell_p: Vector2i = _pos_to_cell(at_position, part.id, placement_rot)
+	var pl: Dictionary = _pos_to_placement(at_position, part.id, placement_rot)
+	var cell_p: Vector2i = pl["cell"]
 	_hover_part_id = part.id
 	_hover_gx = cell_p.x
 	_hover_gy = cell_p.y
-	_hover_rot = placement_rot
-	_hover_valid = bool(blueprint.can_place(part.id, _hover_gx, _hover_gy, _hover_rot)["valid"])
+	_hover_rot = int(pl["auto_rot"])
+	_hover_fit_w = int(pl["fit_w"])
+	_hover_fit_h = int(pl["fit_h"])
+	_hover_valid = bool(blueprint.can_place(part.id, _hover_gx, _hover_gy, _hover_rot, -1, -1, _hover_fit_w, _hover_fit_h)["valid"])
 	_redraw()
 	return true
 
@@ -357,6 +502,8 @@ func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
 func _drop_data(at_position: Vector2, data: Variant) -> void:
 	var part: PartData = _part_from(data)
 	_hover_part_id = &""
+	_hover_fit_w = 0
+	_hover_fit_h = 0
 	if part == null or blueprint == null:
 		_redraw()
 		return
@@ -364,14 +511,18 @@ func _drop_data(at_position: Vector2, data: Variant) -> void:
 		placement_feedback.emit("Cancelled placement.", false)
 		_redraw()
 		return
-	var cell_p: Vector2i = _pos_to_cell(at_position, part.id, placement_rot)
-	var chk: Dictionary = blueprint.can_place(part.id, cell_p.x, cell_p.y, placement_rot)
+	var pl: Dictionary = _pos_to_placement(at_position, part.id, placement_rot)
+	var cell_p: Vector2i = pl["cell"]
+	var fit_w: int = int(pl["fit_w"])
+	var fit_h: int = int(pl["fit_h"])
+	var use_rot: int = int(pl["auto_rot"])
+	var chk: Dictionary = blueprint.can_place(part.id, cell_p.x, cell_p.y, use_rot, -1, -1, fit_w, fit_h)
 	if not bool(chk["valid"]):
 		trigger_shake(String(chk["reason"]))
 		return
-	var sz: Vector2i = RocketBlueprint.grid_size_for(part, placement_rot)
-	var flip_h: bool = (part.id == &"side_separator") and (float(cell_p.x) + float(sz.x) * 0.5 < float(RocketBlueprint.GRID_COLS) * 0.5)
-	part_place_requested.emit(part.id, cell_p.x, cell_p.y, placement_rot, flip_h, symmetry_2x)
+	var sz: Vector2i = RocketBlueprint.grid_size_for(part, use_rot, fit_w, fit_h)
+	var flip_h: bool = _default_flip_for(part, cell_p.x, sz)
+	part_place_requested.emit(part.id, cell_p.x, cell_p.y, use_rot, flip_h, symmetry_2x, fit_w, fit_h)
 	_redraw()
 
 
@@ -474,6 +625,8 @@ func _gui_input(event: InputEvent) -> void:
 					_hover_gx = int(hit["gx"])
 					_hover_gy = int(hit["gy"])
 					_hover_rot = int(hit.get("rot", 0))
+					_hover_fit_w = int(hit.get("fit_w", 0))
+					_hover_fit_h = int(hit.get("fit_h", 0))
 					_hover_valid = true
 					part_selected.emit(selected_uid)
 					_redraw()
@@ -510,21 +663,25 @@ func _gui_input(event: InputEvent) -> void:
 								var pid := StringName(p["part_id"])
 								var rot: int = int(p.get("rot", 0))
 								var pd: PartData = GameState.get_part(pid)
-								var sz: Vector2i = RocketBlueprint.grid_size_for(pd, rot)
 								var outside_grid: bool = not _grid_rect().has_point(mb.position)
-								var dest: Vector2i = Vector2i(-10, -10) if outside_grid else _pos_to_cell(mb.position, pid, rot, _dragging_uid, _drag_mirror_uid)
+								var pl: Dictionary = {"cell": Vector2i(-10, -10), "fit_w": 0, "fit_h": 0, "auto_rot": rot} if outside_grid else _pos_to_placement(mb.position, pid, rot, _dragging_uid, _drag_mirror_uid)
+								var dest: Vector2i = pl["cell"]
+								var dest_fw: int = int(pl["fit_w"])
+								var dest_fh: int = int(pl["fit_h"])
+								var dest_rot: int = int(pl["auto_rot"])
+								var sz: Vector2i = RocketBlueprint.grid_size_for(pd, dest_rot, dest_fw, dest_fh)
 								if outside_grid or _is_in_delete_zone(mb.position, dest, sz):
 									var del_ids: Array = [_dragging_uid]
 									if _drag_mirror_uid != -1:
 										del_ids.append(_drag_mirror_uid)
 									part_delete_requested.emit(del_ids)
 								else:
-									var chk: Dictionary = blueprint.can_place(pid, dest.x, dest.y, rot, _dragging_uid, _drag_mirror_uid)
+									var chk: Dictionary = blueprint.can_place(pid, dest.x, dest.y, dest_rot, _dragging_uid, _drag_mirror_uid, dest_fw, dest_fh)
 									if bool(chk["valid"]):
 										var new_flip: bool = bool(p.get("flip_h", false))
-										if pid == &"side_separator":
-											new_flip = float(dest.x) + float(sz.x) * 0.5 < float(RocketBlueprint.GRID_COLS) * 0.5
-										part_move_requested.emit(_dragging_uid, dest.x, dest.y, new_flip, _drag_mirror_uid)
+										if RocketBlueprint.is_side_mounted(pd):
+											new_flip = _default_flip_for(pd, dest.x, sz)
+										part_move_requested.emit(_dragging_uid, dest.x, dest.y, new_flip, _drag_mirror_uid, dest_fw, dest_fh, dest_rot)
 									else:
 										trigger_shake(String(chk["reason"]))
 					_cancel_active_drag()
@@ -557,17 +714,21 @@ func _gui_input(event: InputEvent) -> void:
 					var pid := StringName(p["part_id"])
 					var rot: int = int(p.get("rot", 0))
 					var pd: PartData = GameState.get_part(pid)
-					var sz: Vector2i = RocketBlueprint.grid_size_for(pd, rot)
 					var outside_grid: bool = not _grid_rect().has_point(mm.position)
 					if outside_grid:
 						_drag_in_delete = true
 						_hover_valid = false
 					else:
-						var dest: Vector2i = _pos_to_cell(mm.position, pid, rot, _dragging_uid, _drag_mirror_uid)
+						var pl: Dictionary = _pos_to_placement(mm.position, pid, rot, _dragging_uid, _drag_mirror_uid)
+						var dest: Vector2i = pl["cell"]
 						_hover_gx = dest.x
 						_hover_gy = dest.y
+						_hover_fit_w = int(pl["fit_w"])
+						_hover_fit_h = int(pl["fit_h"])
+						_hover_rot = int(pl["auto_rot"])
+						var sz: Vector2i = RocketBlueprint.grid_size_for(pd, _hover_rot, _hover_fit_w, _hover_fit_h)
 						_drag_in_delete = _is_in_delete_zone(mm.position, dest, sz)
-						_hover_valid = not _drag_in_delete and bool(blueprint.can_place(pid, dest.x, dest.y, rot, _dragging_uid, _drag_mirror_uid)["valid"])
+						_hover_valid = not _drag_in_delete and bool(blueprint.can_place(pid, dest.x, dest.y, _hover_rot, _dragging_uid, _drag_mirror_uid, _hover_fit_w, _hover_fit_h)["valid"])
 					var pname: String = pd.display_name if pd else String(pid)
 					var cnt: int = 2 if _drag_mirror_uid != -1 else 1
 					part_drag_state_changed.emit(true, _drag_in_delete, pname, cnt)
@@ -697,10 +858,12 @@ func _draw_grid() -> void:
 				"gy": int(p["gy"]) + _drag_group_dy,
 				"rot": int(p.get("rot", 0)),
 				"flip_h": bool(p.get("flip_h", false)),
+				"fit_w": int(p.get("fit_w", 0)),
+				"fit_h": int(p.get("fit_h", 0)),
 			}
 			_draw_placed_part(cv, shifted, origin, cell, 0.72)
 			var pd: PartData = GameState.get_part(StringName(shifted["part_id"]))
-			var sz: Vector2i = RocketBlueprint.grid_size_for(pd, int(shifted["rot"]))
+			var sz: Vector2i = RocketBlueprint.grid_size_for(pd, int(shifted["rot"]), int(shifted["fit_w"]), int(shifted["fit_h"]))
 			var sr := Rect2(origin.x + float(shifted["gx"]) * cell, origin.y + float(shifted["gy"]) * cell, float(sz.x) * cell, float(sz.y) * cell)
 			cv.draw_rect(sr, g_col, false, 1.8)
 		return
@@ -712,9 +875,9 @@ func _draw_grid() -> void:
 			if _dragging_uid != -1 and _drag_in_delete:
 				_draw_delete_cursor_part(cv, hpd, _hover_rot, _drag_mouse_pos, cell)
 			else:
-				var sz: Vector2i = RocketBlueprint.grid_size_for(hpd, _hover_rot)
-				var flip_h: bool = (_hover_part_id == &"side_separator") and (float(_hover_gx) + float(sz.x) * 0.5 < float(RocketBlueprint.GRID_COLS) * 0.5)
-				var ghost_p: Dictionary = {"part_id": _hover_part_id, "gx": _hover_gx, "gy": _hover_gy, "rot": _hover_rot, "flip_h": flip_h}
+				var sz: Vector2i = RocketBlueprint.grid_size_for(hpd, _hover_rot, _hover_fit_w, _hover_fit_h)
+				var flip_h: bool = _default_flip_for(hpd, _hover_gx, sz)
+				var ghost_p: Dictionary = {"part_id": _hover_part_id, "gx": _hover_gx, "gy": _hover_gy, "rot": _hover_rot, "flip_h": flip_h, "fit_w": _hover_fit_w, "fit_h": _hover_fit_h}
 				_draw_placed_part(cv, ghost_p, origin, cell, 0.62)
 				var gr := Rect2(origin.x + float(_hover_gx) * cell, origin.y + float(_hover_gy) * cell, float(sz.x) * cell, float(sz.y) * cell)
 				var border_c: Color = Color(0.34, 0.78, 0.46, 0.95) if _hover_valid else Color(0.88, 0.29, 0.25, 0.95)
@@ -725,7 +888,8 @@ func _draw_grid() -> void:
 				if show_mirror:
 					var mgx: int = _mirror_gx(_hover_gx, sz.x)
 					if mgx != _hover_gx:
-						var m_p: Dictionary = {"part_id": _hover_part_id, "gx": mgx, "gy": _hover_gy, "rot": _hover_rot, "flip_h": not flip_h}
+						var m_flip: bool = (not flip_h) if RocketBlueprint.is_side_mounted(hpd) else flip_h
+						var m_p: Dictionary = {"part_id": _hover_part_id, "gx": mgx, "gy": _hover_gy, "rot": _hover_rot, "flip_h": m_flip, "fit_w": _hover_fit_w, "fit_h": _hover_fit_h}
 						_draw_placed_part(cv, m_p, origin, cell, 0.42)
 						var mgr := Rect2(origin.x + float(mgx) * cell, origin.y + float(_hover_gy) * cell, float(sz.x) * cell, float(sz.y) * cell)
 						cv.draw_rect(mgr, Color(0.92, 0.50, 0.16, 0.75), false, 1.6)
@@ -762,7 +926,8 @@ func _draw_placed_part(cv: Control, p: Dictionary, origin: Vector2, cell: float,
 	var tex: Texture2D = pd.sprite if (pd != null and pd.sprite != null) else (pd.icon if pd != null else null)
 	if pd == null or tex == null:
 		return
-	var xf: Dictionary = RocketView.sprite_transform_for_part(p)
+	var ignore_u: int = _dragging_uid if (_drag_moved and _dragging_uid != -1 and not p.has("uid")) else -1
+	var xf: Dictionary = RocketView.sprite_transform_for_part(p, blueprint, ignore_u)
 	var sx_factor: float = cell / RocketBlueprint.CELL_W
 	var sy_factor: float = cell / RocketBlueprint.CELL_H
 	var pos_bp: Vector2 = xf["pos"] as Vector2
@@ -773,14 +938,32 @@ func _draw_placed_part(cv: Control, p: Dictionary, origin: Vector2, cell: float,
 		sc.x = -sc.x
 	var tex_sz: Vector2 = tex.get_size()
 
-	# Workshop-ONLY translucency on Stage Separator so engines inside stay visible here,
-	# while staying 100% solid opaque in Main Menu and Flight!
-	var draw_alpha: float = alpha * 0.45 if pd.id == &"stage_separator" else alpha
+	# Workshop-ONLY translucency on vertical Stage Separators so engines inside stay visible here,
+	# while staying 100% solid opaque in Main Menu, Parts Tray, and Flight!
+	var is_vsep: bool = RocketBlueprint.is_vertical_separator(pd)
+	var rot: int = int(p.get("rot", 0))
+	if is_vsep and (rot % 180) == 0 and blueprint != null:
+		var sh: Dictionary = blueprint.compute_separator_shroud(p, ignore_u)
+		if bool(sh.get("valid", false)):
+			var tl := Vector2(origin.x + float(sh["top_l"]) * sx_factor, origin.y + float(sh["y_top"]) * sy_factor)
+			var tr := Vector2(origin.x + float(sh["top_r"]) * sx_factor, origin.y + float(sh["y_top"]) * sy_factor)
+			var bl := Vector2(origin.x + float(sh["bot_l"]) * sx_factor, origin.y + float(sh["y_bot"]) * sy_factor)
+			var br := Vector2(origin.x + float(sh["bot_r"]) * sx_factor, origin.y + float(sh["y_bot"]) * sy_factor)
+			SeparatorArt.draw_shroud_canvas(
+				cv, tex,
+				tl.x, tr.x, bl.x, br.x, tl.y, bl.y,
+				Color(1.0, 1.0, 1.0, alpha * 0.48),
+				30.0, 330.0, bool(sh["flip_v"])
+			)
+			cv.draw_polyline(PackedVector2Array([tl, tr, br, bl, tl]), Color(0.86, 0.90, 0.96, alpha * 0.65), 1.4, true)
+			return
+
+	var draw_alpha: float = alpha * 0.45 if is_vsep else alpha
 	cv.draw_set_transform(screen_pos, float(xf["rot_rad"]), sc)
 	cv.draw_texture(tex, -tex_sz * 0.5, Color(1.0, 1.0, 1.0, draw_alpha))
 	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	if pd.id == &"stage_separator":
-		var sz: Vector2i = RocketBlueprint.grid_size_for(pd, int(p.get("rot", 0)))
+	if is_vsep:
+		var sz: Vector2i = RocketBlueprint.grid_size_for(pd, rot)
 		var sr := Rect2(origin.x + float(p["gx"]) * cell, origin.y + float(p["gy"]) * cell, float(sz.x) * cell, float(sz.y) * cell)
 		cv.draw_rect(sr, Color(0.86, 0.90, 0.96, alpha * 0.55), false, 1.2)

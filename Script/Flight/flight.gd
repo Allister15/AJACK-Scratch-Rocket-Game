@@ -91,14 +91,16 @@ func _ready() -> void:
 	hud.stage_requested.connect(func(): sim.do_stage())
 	hud.engine_toggle_requested.connect(func(): sim.toggle_engine())
 	hud.chute_requested.connect(func(): sim.toggle_chute())
+	hud.gear_requested.connect(func(): sim.toggle_gear())
+	hud.sas_requested.connect(func(): sim.toggle_sas())
 	hud.throttle_requested.connect(func(v: float): sim.set_throttle(v))
 	hud.menu_requested.connect(_go_menu)
 
 	_build_audio()
 	cam.update(sim, 1.0, get_viewport_rect().size)
-	_sync_visuals()
+	_sync_visuals(0.0)
 	hud.notify("FLIGHT SYSTEMS READY", Level.INFO,
-		"%s | Delta-V %s" % [spec.vehicle_name, FlightFormat.speed(spec.total_delta_v())])
+		"%s | %.1ft | TWR %.2f | Δv %s" % [spec.vehicle_name, spec.total_wet_mass_t, spec.liftoff_twr(), FlightFormat.speed(spec.total_delta_v())])
 
 
 # ------------------------------------------------------------------ frame loop
@@ -111,7 +113,7 @@ func _process(delta: float) -> void:
 	sim.step(dt)
 	_drain_graveyard()
 	cam.update(sim, dt, get_viewport_rect().size)
-	_sync_visuals()
+	_sync_visuals(dt)
 	_update_audio(dt)
 	world_view.queue_redraw()
 
@@ -146,6 +148,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		sim.do_stage()
 	elif event.is_action_pressed(&"fl_chute"):
 		sim.toggle_chute()
+	elif event.is_action_pressed(&"fl_gear"):
+		sim.toggle_gear()
+	elif event.is_action_pressed(&"fl_sas"):
+		sim.toggle_sas()
 	elif event.is_action_pressed(&"fl_destination"):
 		_cycle_destination()
 	elif event.is_action_pressed(&"fl_throttle_max"):
@@ -194,15 +200,19 @@ func _toggle_map() -> void:
 
 # ------------------------------------------------------------------ visuals
 
-func _sync_visuals() -> void:
+func _sync_visuals(dt: float = 0.0) -> void:
 	var s: float = cam.rocket_scale()
 	rocket.position = cam.to_screen(sim.x, sim.y)
 	rocket.scale = Vector2(s, s)
 	rocket.rotation = cam.node_rotation(sim.angle)
 	rocket.visible = sim.state != FlightSim.State.CRASHED
 	rocket.set_chute(sim.chute_inflation)
-	var vacuum: float = 1.0 - clampf(sim.air_rho / 0.25, 0.0, 1.0)
+	rocket.set_gear(sim.gear_anim)
 	var active_st: RocketSpec.StageSpec = spec.stages[sim.stage_index]
+	var v_fwd: float = sim.vx * cos(sim.angle) + sim.vy * sin(sim.angle)
+	var v_right: float = sim.vx * sin(sim.angle) - sim.vy * cos(sim.angle)
+	rocket.set_heat(sim.burn_intensity, Vector2(v_right, -v_fwd), sim.heat_frac, sim.char_rate, active_st.has_heat_shield, dt)
+	var vacuum: float = 1.0 - clampf(sim.air_rho / 0.25, 0.0, 1.0)
 	rocket.set_flame(sim.throttle if sim.engine_can_fire() else 0.0, vacuum, active_st.flame_points)
 	for d in sim.debris:
 		if d.node != null:
@@ -288,6 +298,31 @@ func _on_flight_event(id: StringName, data: Dictionary) -> void:
 			hud.notify("PARACHUTE RELEASED", Level.WARNING)
 		&"chute_denied":
 			hud.notify("PARACHUTE UNAVAILABLE", Level.WARNING, String(data.get("reason", "")))
+		&"gear_toggled":
+			var dep: bool = bool(data.get("deployed", false))
+			hud.notify("LANDING GEAR EXTENDED" if dep else "LANDING GEAR RETRACTED", Level.SUCCESS if dep else Level.INFO)
+		&"gear_denied":
+			hud.notify("LANDING GEAR", Level.WARNING, String(data.get("reason", "")))
+		&"sas_toggled":
+			var on: bool = bool(data.get("on", true))
+			hud.notify("SAS ATTITUDE HOLD ON" if on else "SAS OFF (FREE DRIFT)", Level.INFO)
+		&"reentry_burn":
+			var b_id: StringName = data.get("body", sim.ref_body)
+			var shielded: bool = bool(data.get("shielded", false))
+			var covered: bool = bool(data.get("shield_covered", false))
+			var has_sh: bool = bool(data.get("has_shield", false))
+			var sub_msg: String = "Heat Shield absorbing plasma — keep shield pointed into flames"
+			if covered:
+				sub_msg = "Heat Shield covered by lower stage — press X to stage or hull will burn up!"
+			elif has_sh and not shielded:
+				sub_msg = "Heat Shield misaligned! Rotate so shield faces directly into flames!"
+			elif not has_sh:
+				sub_msg = "No Heat Shield! Exposed hull will burn up & explode unless you slow down!"
+			hud.notify("%s ENTRY BURN" % world.body_adjective(b_id), Level.WARNING, sub_msg)
+		&"heat_warning":
+			hud.notify("HIGH THERMAL LOAD", Level.WARNING, "%.0f K / %.0f K — orient Heat Shield or slow down!" % [float(data.get("temp_k", 0.0)), float(data.get("limit_k", 1300.0))])
+		&"low_twr":
+			hud.notify("TWR TOO LOW TO LIFT OFF", Level.CRITICAL, "TWR %.2f (< 1.00) at %.1ft — add engines or reduce mass" % [float(data.get("twr", 0.0)), float(data.get("mass_t", 0.0))])
 		&"atmo_exit":
 			hud.notify("ATMOSPHERE EXIT", Level.INFO, "Above %s" % FlightFormat.dist(world.earth_atmo_height))
 		&"atmo_entry":
@@ -340,9 +375,15 @@ func _on_flight_event(id: StringName, data: Dictionary) -> void:
 			var report: Dictionary = data.duplicate()
 			get_tree().create_timer(1.2).timeout.connect(func(): outcome.show_success(report, xp, &""))
 		&"crash":
-			hud.notify("VEHICLE LOST", Level.CRITICAL, sim.crash_reason)
-			_screen_burst(rocket.position, Color(1.0, 0.6, 0.2), 70, 320.0, 1.4, 16.0)
-			_screen_burst(rocket.position, Color(0.5, 0.5, 0.52, 0.8), 50, 180.0, 2.6, 18.0)
+			var is_burnup: bool = bool(data.get("overheat", false))
+			hud.notify("VEHICLE BURNED UP" if is_burnup else "VEHICLE LOST", Level.CRITICAL, sim.crash_reason)
+			if is_burnup:
+				_screen_burst(rocket.position, Color(1.0, 0.92, 0.55), 55, 420.0, 1.0, 14.0)
+				_screen_burst(rocket.position, Color(1.0, 0.42, 0.08), 85, 360.0, 1.6, 18.0)
+				_screen_burst(rocket.position, Color(0.18, 0.17, 0.17, 0.85), 60, 210.0, 2.8, 22.0)
+			else:
+				_screen_burst(rocket.position, Color(1.0, 0.6, 0.2), 70, 320.0, 1.4, 16.0)
+				_screen_burst(rocket.position, Color(0.5, 0.5, 0.52, 0.8), 50, 180.0, 2.6, 18.0)
 			if _boom_audio.stream != null:
 				_boom_audio.play()
 			var rep: Dictionary = data.duplicate()
