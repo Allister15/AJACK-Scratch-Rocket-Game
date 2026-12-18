@@ -198,6 +198,7 @@ offset_bottom = 932.0
 script = ExtResource("11_y617l")
 
 [node name="BaySurface" type="TextureRect" parent="Frame/AssemblyBay" unique_id=1613431258]
+self_modulate = Color(0.62, 0.66, 0.7, 1)
 layout_mode = 0
 anchor_right = 1.0
 anchor_bottom = 1.0

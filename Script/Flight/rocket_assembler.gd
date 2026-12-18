@@ -390,27 +390,21 @@ static func build_spec(bp: RocketBlueprint) -> RocketSpec:
 			var tex_h: float = float(epd.sprite.get_height()) if epd.sprite != null else 120.0
 			var nozzle_y: float = (tex_h * 0.5 - 8.0) * esy
 			var is_upper: bool = (i == total_stages - 1) and (total_stages > 1)
-			if epd.id == &"engine_cluster" or epd.id == &"triple_nozzle":
-				for bell_spec in [[-98.0, 26.0, 0.92], [0.0, 34.0, 1.08], [98.0, 26.0, 0.92]]:
-					stage_spec.flame_points.append({
-						"pos": (xf["pos"] as Vector2) + Vector2(float(bell_spec[0]) * esx, nozzle_y).rotated(rot_rad),
-						"width": float(bell_spec[1]) * esx,
-						"scale": float(bell_spec[2]) * clampf(esy, 0.72, 1.25) * (0.9 if is_upper else 1.0),
-						"rot_rad": rot_rad,
-					})
-			else:
-				var f_width: float = 46.0 if is_upper else 56.0
-				if epd.id == &"engine_wide":
-					f_width = 68.0
-				elif epd.stat_b("is_booster", false):
-					f_width = 34.0
-				var nozzle_pos: Vector2 = (xf["pos"] as Vector2) + Vector2(0.0, nozzle_y).rotated(rot_rad)
-				stage_spec.flame_points.append({
-					"pos": nozzle_pos,
-					"width": f_width * esx,
-					"scale": clampf(esy, 0.72, 1.25) * (0.9 if is_upper else 1.0),
-					"rot_rad": rot_rad,
-				})
+			var nozzle_pos: Vector2 = (xf["pos"] as Vector2) + Vector2(0.0, nozzle_y).rotated(rot_rad)
+			var f_width: float = 46.0 if is_upper else 56.0
+			if epd.id == &"engine_wide":
+				f_width = 68.0
+			elif epd.stat_b("is_booster", false):
+				f_width = 34.0
+			stage_spec.flame_points.append({
+				"pos": nozzle_pos,
+				"width": f_width * esx,
+				"scale": clampf(esy, 0.72, 1.25) * (0.9 if is_upper else 1.0),
+				"scale_x": esx,
+				"scale_y": esy,
+				"rot_rad": rot_rad,
+				"part_id": epd.id,
+			})
 
 		if eng_count == 0:
 			stage_spec.engine_name = "COAST POD"

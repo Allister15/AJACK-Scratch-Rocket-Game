@@ -24,14 +24,14 @@ func _init(body_id: StringName, world: FlightWorld, sun: Vector2) -> void:
 	_noise.seed = 7 if (body_id == &"mars" or body_id == &"venus") else (absi(String(body_id).hash()) % 997 + 7)
 	_noise.frequency = 1.6
 	_noise.fractal_octaves = 4
-	var light := Vector3(sun.x, -sun.y, 0.9).normalized()
+	var light := Vector3(sun.x, -sun.y, 0.55).normalized()
 	for r in range(RINGS + 1):
 		var d: float = sin(float(r) / float(RINGS) * PI * 0.5)
 		for s in range(SEGMENTS):
 			var a: float = TAU * float(s) / float(SEGMENTS)
 			var p := Vector2(cos(a), sin(a)) * d
 			var n := Vector3(p.x, p.y, sqrt(maxf(1.0 - d * d, 0.0)))
-			var lit: float = 0.66 + 0.45 * maxf(n.dot(light), 0.0)
+			var lit: float = 0.10 + 1.0 * maxf(n.dot(light), 0.0)
 			var c: Color = _surface(n) * lit
 			c.a = 1.0
 			_points.append(p)
@@ -60,6 +60,14 @@ func _surface(n: Vector3) -> Color:
 	var lat: float = n.x * _axis.x + n.y * _axis.y
 	var rough: float = _noise.get_noise_3dv(n)
 	match _id:
+		&"earth":
+			var land: float = smoothstep(0.02, 0.07, rough)
+			var ground: Color = Color(0.16, 0.26, 0.12).lerp(Color(0.48, 0.38, 0.24), smoothstep(0.12, 0.34, rough))
+			var e: Color = Color(0.04, 0.14, 0.32).lerp(ground, land)
+			e = e.lerp(Color(0.93, 0.95, 0.97), smoothstep(0.82, 0.88, absf(lat) + rough * 0.2))
+			return e.lerp(Color(0.95, 0.96, 0.98), smoothstep(0.08, 0.36, _noise.get_noise_3dv(n * 1.7 + Vector3(5, 3, 1))) * 0.8)
+		&"moon":
+			return Color(0.66, 0.655, 0.64).lerp(Color(0.36, 0.36, 0.37), smoothstep(0.04, 0.24, rough) * 0.8)
 		&"mars":
 			var c: Color = _base.lerp(Color(0.40, 0.15, 0.10), smoothstep(0.02, 0.30, rough) * 0.85)
 			c = c.lerp(Color(0.95, 0.62, 0.40), smoothstep(0.05, 0.40, -rough) * 0.6)
